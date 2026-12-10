@@ -1,24 +1,26 @@
 /*
 VOICE: sakin, işe odaklı saha aracı; denetçi tek elle, ayakta kullanır.
-IDEA: denetçinin klipsli not panosu — beyaz kâğıt, koyu petrol yeşili kapak, sarı işaret bandı.
+IDEA: denetçinin klipsli not panosu — beyaz kâğıt, TÜRKAK kırmızısı kapak.
 PICTURE: sağ altta büyük bas-konuş düğmesi; maddeler renkli durum etiketleriyle.
-COLOUR and TYPE: petrol #0f3d3e baskın, kâğıt beyazı zemin, hardal #e9c46a vurgu; IBM Plex Sans.
+COLOUR and TYPE: TÜRKAK kırmızısı #E30A17 baskın, kâğıt beyazı zemin, koyu kırmızı #9E0A12 etkin durum; IBM Plex Sans.
 LAYOUT: tek sütun, 720px'e kadar; üstte sabit başlık ve sekmeler, alt kısımda mikrofon.
 */
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f5f1, #0e1616);
-  --paper: light-dark(#ffffff, #152121);
-  --ink: light-dark(#14201f, #e7efee);
-  --muted: light-dark(#5c6968, #93a3a1);
-  --line: light-dark(#dfe3df, #26383a);
-  --brand: light-dark(#0f3d3e, #7cc6c1);
-  --brand-ink: light-dark(#ffffff, #0e1616);
-  --accent: #e9c46a;
+  --bg: light-dark(#f7f6f4, #141011);
+  --paper: light-dark(#ffffff, #1e1718);
+  --ink: light-dark(#1c1416, #f1eaea);
+  --muted: light-dark(#6a5f61, #a89d9e);
+  --line: light-dark(#e4dfdf, #3a2d2f);
+  --brand: light-dark(#E30A17, #ff5a61);
+  --brand-ink: light-dark(#ffffff, #1a0607);
+  --accent: light-dark(#E30A17, #ff5a61);
+  --active: #9E0A12;
+  --amber: #e0a030;
   --ok: light-dark(#1f7a4d, #5fd39a);
-  --bad: light-dark(#b3261e, #ff8a80);
+  --bad: light-dark(#a3141b, #ff8a80);
   --warn-bg: light-dark(#fff4d6, #3a3216);
 }
 * { box-sizing: border-box; min-width: 0 }
@@ -46,7 +48,7 @@ h3 { font-size: 16px; margin: 0 0 8px }
 .muted { color: var(--muted) }
 .empty { color: var(--muted); text-align: center; padding: 24px 8px }
 .hint { color: var(--muted); font-size: 14px; margin: 8px 0 }
-.warn { background: var(--warn-bg); border-left: 4px solid var(--accent); padding: 8px 10px; font-size: 14px; border-radius: 6px; margin: 6px 0 }
+.warn { background: var(--warn-bg); border-left: 4px solid var(--amber); padding: 8px 10px; font-size: 14px; border-radius: 6px; margin: 6px 0 }
 
 .primary, .secondary { min-height: 44px; border-radius: 10px; padding: 0 16px; font-weight: 600; border: 1px solid var(--brand) }
 .primary { background: var(--brand); color: var(--brand-ink) }
@@ -57,7 +59,7 @@ h3 { font-size: 16px; margin: 0 0 8px }
 .link { background: none; border: 0; color: var(--brand); padding: 8px 4px; min-height: 40px; font-weight: 500 }
 .danger { color: var(--bad) }
 .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px }
 
 .form { display: flex; flex-direction: column; gap: 12px }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 500 }
@@ -87,12 +89,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0 }
 .note .text { margin: 6px 0; white-space: pre-wrap; cursor: text }
 .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--line); color: var(--ink) }
 .chip.major { background: var(--bad); color: #fff }
-.chip.minor { background: var(--accent); color: #14201f }
-.chip.obs { background: var(--brand); color: var(--brand-ink) }
+.chip.minor { background: var(--amber); color: #1c1416 }
+.chip.obs { background: var(--muted); color: #fff }
 .clause { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
 .clause select { flex: 1 1 100%; padding: 8px 10px }
 .clause select.small { flex: 1 1 140px }
-.ok { min-height: 40px; border: 0; border-radius: 8px; background: var(--accent); color: #14201f; font-weight: 600; padding: 0 12px }
+.ok { min-height: 40px; border: 0; border-radius: 8px; background: var(--brand); color: var(--brand-ink); font-weight: 600; padding: 0 12px }
 .ok-mark { color: var(--ok); font-weight: 600; font-size: 14px }
 .thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 }
 .thumbs img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line) }
@@ -128,12 +130,12 @@ pre { white-space: pre-wrap; font: inherit; font-size: 15px; margin: 6px 0 }
 .deadlines .date { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
 .deadlines small { display: block; color: var(--muted); font-size: 13px }
 .deadlines .left { font-size: 13px; white-space: nowrap; color: var(--muted) }
-.deadlines li.soon { border-left: 4px solid var(--accent) }
+.deadlines li.soon { border-left: 4px solid var(--amber) }
 .deadlines li.past { opacity: .6 }
 
 .danger-zone { margin-top: 32px; text-align: center }
 .mic { position: fixed; right: max(16px, calc(50vw - 344px)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 10; width: 96px; height: 96px; border-radius: 50%; border: 0; background: var(--brand); color: var(--brand-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; box-shadow: 0 6px 20px rgb(0 0 0 / .25); touch-action: none; user-select: none; -webkit-user-select: none }
-.mic.on { background: var(--accent); color: #14201f; transform: scale(1.08) }
+.mic.on { background: var(--active); color: #fff; transform: scale(1.08) }
 @media (prefers-reduced-motion: no-preference) { .mic { transition: transform .15s, background .15s } }
 .live { position: fixed; left: 16px; right: 128px; bottom: 28px; z-index: 9; background: var(--paper); border: 2px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-size: 15px; max-width: 560px }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: 72px; z-index: 20; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100vw - 32px) }

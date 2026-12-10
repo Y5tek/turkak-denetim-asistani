@@ -22,7 +22,7 @@ export default defineConfig({
         short_name: 'Denetim',
         description: 'Saha denetimi notları, objektif delil formları ve rapor metinleri',
         lang: 'tr',
-        theme_color: '#0f3d3e',
+        theme_color: '#E30A17',
         background_color: '#ffffff',
         display: 'standalone',
         icons: [
