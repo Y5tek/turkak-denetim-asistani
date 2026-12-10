@@ -97,19 +97,21 @@ const docInfo = (d: LibDoc) => `${d.pages ? `${d.pages} sayfa · ` : ''}${d.text
 // Soru üretimi: sekmeden bağımsız sürer, durumu jobs deposunda tutulur
 async function runQuestionJob(audit: Audit, docs: LibDoc[], opts: PrepOpts, toast: (m: string) => void) {
   const id = audit.id!
-  setJob(id, { running: true, startedAt: Date.now(), sorular: 0, uyarilar: 0, f034: false, error: undefined, done: undefined })
+  setJob(id, { running: true, startedAt: Date.now(), sorular: 0, uyarilar: 0, f034: false, items: [], error: undefined, done: undefined })
   try {
     const r = await generatePrep(audit, docs, opts, pr => setJob(id, pr))
     await savePrep(audit, r, opts)
-    const msg = `${r.sorular.length} soru, ${r.uyarilar.length} uyarı kaydedildi.`
-    setJob(id, { running: false, done: r.partial ? `${msg} Bağlantı yarıda kesildi (${r.partial}); gelenler kaydedildi, eksik maddeler için tekrar üretebilirsin.` : msg })
-    toast(msg)
+    let msg = `${r.sorular.length} soru, ${r.uyarilar.length} uyarı kaydedildi.`
+    if (opts.with034 && !r.f701_034 && !r.partial) msg += ' F701-034 taslağı gelmedi; yalnızca onu istersen soru sayısını düşürüp tekrar dene.'
+    setJob(id, { running: false, items: [], done: r.partial ? `${msg} Bağlantı yarıda kesildi (${r.partial}); gelenler kaydedildi, eksik maddeler için tekrar üretebilirsin.` : msg })
+    toast(`${r.sorular.length} soru kaydedildi`)
   } catch (e) {
-    setJob(id, { running: false, error: errMsg(e) })
+    setJob(id, { running: false, items: [], error: errMsg(e) })
   }
 }
 
-// ---------------- Sorular sekmesi ----------------
+const wideScreen = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches
+
 export function QuestionsTab({ audit, toast, goDocs }: { audit: Audit; toast: (m: string) => void; goDocs: () => void }) {
   const docs = useLiveQuery(() => docsFor(audit.id!), [audit.id])
   const qs = useLiveQuery(() => db.questions.where({ auditId: audit.id! }).toArray(), [audit.id])
@@ -124,12 +126,13 @@ export function QuestionsTab({ audit, toast, goDocs }: { audit: Audit; toast: (m
   const [perClause, setPerClause] = useState<number>(saved.perClause ?? 3)
   const [topics, setTopics] = useState<string>(saved.topics ?? '')
   const [with034, setWith034] = useState<boolean>(saved.with034 ?? true)
-  const [skip, setSkip] = useState<number[]>(saved.skip ?? [])
-  useEffect(() => { try { localStorage.setItem(pk, JSON.stringify({ sel, perClause, topics, with034, skip })) } catch { /* yok */ } }, [pk, sel, perClause, topics, with034, skip])
-  const useDocs = (docs ?? []).filter(d => !skip.includes(d.id!))
+  const [listOpen, setListOpen] = useState(wideScreen)
+  useEffect(() => { try { localStorage.setItem(pk, JSON.stringify({ sel, perClause, topics, with034 })) } catch { /* yok */ } }, [pk, sel, perClause, topics, with034])
+  const useDocs = docs ?? []
   const toggle = (no: string) => setSel(s => s.includes(no) ? s.filter(x => x !== no) : [...s, no])
   const preset = (re: RegExp | null) => setSel(re ? allClauses.filter(c => re.test(c.no)).map(c => c.no) : [])
   const qCount = qs?.length ?? 0
+  const countFor = (no: string) => (qs ?? []).filter(q => q.clause === no && q.kind === 'soru').length
   const run = async () => {
     if (!sel.length) { toast('En az bir madde seç'); return }
     const existing = (qs ?? []).filter(q => sel.includes(q.clause)).length
@@ -138,66 +141,83 @@ export function QuestionsTab({ audit, toast, goDocs }: { audit: Audit; toast: (m
   }
   const secs = job?.running ? Math.round((Date.now() - job.startedAt) / 1000) : 0
   const grouped = allClauses.map(c => ({ c, items: (qs ?? []).filter(q => q.clause === c.no) })).filter(g => g.items.length)
+  const live = job?.running ? (job.items ?? []) : []
+  const selTitle = sel.length === allClauses.length ? 'tüm maddeler' : sel.length ? `${sel.length} madde seçili` : 'madde seçilmedi'
 
   return (
     <>
       {!aiReady() && <NeedKey />}
-      <div className="docgrid">
-        <section className="box">
-          <div className="row-between"><h3>Kaynak dokümanlar</h3><button className="link" onClick={goDocs}>Doküman ekle</button></div>
-          {!docs?.length ? <p className="hint">Bu denetimde doküman yok. Sorular standarda ve kapsamına göre genel olur; kuruluşa özel sorular için önce doküman ekle.</p> :
-            <ul className="pick">{docs.map(d => (
-              <li key={d.id}><label className="check"><input type="checkbox" checked={!skip.includes(d.id!)} onChange={e => setSkip(s => e.target.checked ? s.filter(x => x !== d.id) : [...s, d.id!])} /> <span><strong>{d.name}</strong><small>{KIND_LABEL[d.kind]} · {docInfo(d)}</small></span></label></li>
-            ))}</ul>}
+      <div className="qlayout">
+        <section className="box clauselist">
+          <button className="row-between listhead" onClick={() => setListOpen(o => !o)} aria-expanded={listOpen}>
+            <h3>Maddeler <span className="muted">({selTitle})</span></h3><span className="muted">{listOpen ? '▲' : '▼'}</span>
+          </button>
+          {listOpen && <>
+            <div className="row presets">
+              <button className="link" onClick={() => preset(/./)}>Tümü</button>
+              <button className="link" onClick={() => preset(/^[67]\./)}>Teknik (6-7)</button>
+              <button className="link" onClick={() => preset(/^(4|5|8)/)}>Yönetim (4, 5, 8)</button>
+              <button className="link" onClick={() => preset(null)}>Hiçbiri</button>
+            </div>
+            <ul className="cl">
+              {allClauses.map(c => { const n = countFor(c.no); return (
+                <li key={c.no} className={sel.includes(c.no) ? 'on' : ''}>
+                  <label><input type="checkbox" checked={sel.includes(c.no)} onChange={() => toggle(c.no)} />
+                    <span className="no">{c.no}</span><span className="ti">{c.title}</span>{n > 0 && <span className="cnt" title="Kayıtlı soru">{n}</span>}</label>
+                </li>) })}
+            </ul>
+          </>}
         </section>
-        <section className="box prepopts">
-          <h3>Ne üretilsin?</h3>
-          <label>Madde başına soru sayısı: <strong>{perClause}</strong><input type="range" min={1} max={10} value={perClause} onChange={e => setPerClause(Number(e.target.value))} /></label>
-          <div className="row presets">
-            <button className="link" onClick={() => preset(/./)}>Tümü</button>
-            <button className="link" onClick={() => preset(/^[67]\./)}>Teknik (6-7)</button>
-            <button className="link" onClick={() => preset(/^(4|5|8)/)}>Yönetim (4, 5, 8)</button>
-            <button className="link" onClick={() => preset(null)}>Hiçbiri</button>
-          </div>
-          <div className="chips">
-            {allClauses.map(c => <button key={c.no} className={'chipbtn' + (sel.includes(c.no) ? ' on' : '')} onClick={() => toggle(c.no)} title={c.title}>{c.no} {c.title}</button>)}
-          </div>
-          <label>Odaklanılacak konular (isteğe bağlı)<input value={topics} onChange={e => setTopics(e.target.value)} placeholder="Örn: ölçüm belirsizliği, numune alma, TMM kalite planı" /></label>
-          <label className="check"><input type="checkbox" checked={with034} onChange={e => setWith034(e.target.checked)} /> F701-034 taslağını da yaz</label>
-        </section>
-      </div>
-      <div className="genbar">
-        <span><strong>{useDocs.length}</strong> doküman · <strong>{sel.length}</strong> madde · madde başına <strong>{perClause}</strong> · yaklaşık <strong>{sel.length * perClause}</strong> soru</span>
-        {aiReady() && <button className="primary" disabled={!!job?.running || !sel.length} onClick={run}>{job?.running ? `Üretiliyor… ${job.sorular} soru · ${secs} sn` : useDocs.length ? 'Dokümanlardan soru oluştur' : 'Genel soru oluştur'}</button>}
-      </div>
-      {job?.running && <p className="hint">Sorular geldikçe sayılıyor. Başka sekmeye geçebilirsin; iş sürer. Bu sayfayı kapatma veya yenileme.</p>}
-      {job?.error && <p className="warn">Soru üretilemedi: {job.error}</p>}
-      {job?.done && !job.running && <p className="okmsg">{job.done}</p>}
 
-      {prepText?.text && <section className="box">
-        <div className="rowhead row-between"><h3>F701-034 Doküman ve Kayıt Gözden Geçirme taslağı</h3><button className="secondary" onClick={async () => { await copy(prepText.text); toast('F701-034 taslağı kopyalandı') }}>Kopyala</button></div>
-        <textarea rows={10} defaultValue={prepText.text} key={String(prepText.id) + prepText.text.length} onBlur={e => db.reports.update(prepText.id!, { text: e.target.value })} />
-        <p className="hint">T701-13: bulgular en geç 1 ay içinde portal üzerinden doldurulur.</p>
-      </section>}
+        <div className="qmain">
+          <section className="box prepopts">
+            <p className="src">{docs === undefined ? <>Dokümanlar okunuyor…</> : useDocs.length
+              ? <>Sorular yüklenen <strong>{useDocs.length} dokümandan</strong> üretilir.</>
+              : <>Doküman yüklenmedi; sorular standarda göre genel olur.</>}
+              {' '}<button className="link" onClick={goDocs}>Dokümanları yönet</button></p>
+            <label>Madde başına soru sayısı: <strong>{perClause}</strong><input type="range" min={1} max={10} value={perClause} onChange={e => setPerClause(Number(e.target.value))} /></label>
+            <label>Odaklanılacak konular (isteğe bağlı)<input value={topics} onChange={e => setTopics(e.target.value)} placeholder="Örn: ölçüm belirsizliği, numune alma, TMM kalite planı" /></label>
+            <label className="check"><input type="checkbox" checked={with034} onChange={e => setWith034(e.target.checked)} /> F701-034 taslağını da yaz</label>
+            <div className="genrow">
+              <span><strong>{sel.length}</strong> madde × <strong>{perClause}</strong> = yaklaşık <strong>{sel.length * perClause}</strong> soru</span>
+              {aiReady() && <button className="primary" disabled={!!job?.running || !sel.length} onClick={run}>{job?.running ? `Üretiliyor… ${job.sorular} soru · ${secs} sn` : 'Soruları oluştur'}</button>}
+            </div>
+            {job?.running && <p className="hint">{job.sorular || job.uyarilar ? 'Sorular geldikçe aşağıda görünüyor.' : 'Dokümanlar okunuyor; ilk sorular genellikle 20-60 saniyede gelir.'} Başka sekmeye geçebilirsin; bu sayfayı kapatma veya yenileme.</p>}
+            {job?.error && <p className="warn">Soru üretilemedi: {job.error}</p>}
+            {job?.done && !job.running && <p className="okmsg">{job.done}</p>}
+          </section>
 
-      <div className="row-between"><h3 className="sub">Üretilen sorular ({qCount})</h3>
-        {!!qCount && <span className="row">
-          <button className="link" onClick={async () => { await copy(grouped.map(g => `${g.c.no} ${g.c.title}\n` + g.items.map(q => `${q.kind === 'uyarı' ? '⚠ ' : '- '}${q.text}${q.dayanak ? ` [${q.dayanak}]` : ''}`).join('\n')).join('\n\n')); toast('Soru listesi kopyalandı') }}>Tümünü kopyala</button>
-          <button className="link danger" onClick={async () => { if (await confirmBox('Bu denetimin tüm soru ve uyarıları silinsin mi?')) await db.questions.where({ auditId: audit.id! }).delete() }}>Tümünü sil</button>
-        </span>}
+          {!!live.length && <section className="box">
+            <h3>Gelen sorular <span className="muted">({live.filter(i => i.kind === 'soru').length} soru, {live.filter(i => i.kind === 'uyarı').length} uyarı)</span></h3>
+            <ul className="qs">{live.map((i, k) => (
+              <li key={k} className={i.kind === 'uyarı' ? 'warnq' : ''}><div className="qtext"><span><strong>{i.madde}</strong> · {i.kind === 'uyarı' ? '⚠ ' : ''}{i.text}</span>{i.dayanak && <small>{i.dayanak}</small>}</div></li>
+            ))}</ul>
+          </section>}
+
+          {prepText?.text && <section className="box">
+            <div className="rowhead row-between"><h3>F701-034 Doküman ve Kayıt Gözden Geçirme taslağı</h3><button className="secondary" onClick={async () => { await copy(prepText.text); toast('F701-034 taslağı kopyalandı') }}>Kopyala</button></div>
+            <textarea rows={10} defaultValue={prepText.text} key={String(prepText.id) + prepText.text.length} onBlur={e => db.reports.update(prepText.id!, { text: e.target.value })} />
+            <p className="hint">T701-13: bulgular en geç 1 ay içinde portal üzerinden doldurulur.</p>
+          </section>}
+
+          <div className="row-between"><h3 className="sub">Kayıtlı sorular ({(qs ?? []).filter(q => q.kind === 'soru').length} soru{(qs ?? []).some(q => q.kind === 'uyarı') ? `, ${(qs ?? []).filter(q => q.kind === 'uyarı').length} uyarı` : ''})</h3>
+            {!!qCount && <span className="row">
+              <button className="link" onClick={async () => { await copy(grouped.map(g => `${g.c.no} ${g.c.title}\n` + g.items.map(q => `${q.kind === 'uyarı' ? '⚠ ' : '- '}${q.text}${q.dayanak ? ` [${q.dayanak}]` : ''}`).join('\n')).join('\n\n')); toast('Soru listesi kopyalandı') }}>Tümünü kopyala</button>
+              <button className="link danger" onClick={async () => { if (await confirmBox('Bu denetimin tüm soru ve uyarıları silinsin mi?')) await db.questions.where({ auditId: audit.id! }).delete() }}>Tümünü sil</button>
+            </span>}
+          </div>
+          {!qCount && <p className="muted">Henüz soru yok. Soldan maddeleri seç ve "Soruları oluştur"a bas.</p>}
+          {grouped.map(g => (
+            <section key={g.c.no} className="qgroup">
+              <h4>{g.c.no} {g.c.title} <span className="muted">({g.items.filter(q => q.kind === 'soru').length} soru{g.items.some(q => q.kind === 'uyarı') ? `, ${g.items.filter(q => q.kind === 'uyarı').length} uyarı` : ''})</span></h4>
+              <ClauseQuestions audit={audit} clause={g.c.no} />
+            </section>
+          ))}
+        </div>
       </div>
-      {!qCount && <p className="muted">Henüz soru yok.</p>}
-      {grouped.map(g => (
-        <section key={g.c.no} className="qgroup">
-          <h4>{g.c.no} {g.c.title} <span className="muted">({g.items.filter(q => q.kind === 'soru').length} soru{g.items.some(q => q.kind === 'uyarı') ? `, ${g.items.filter(q => q.kind === 'uyarı').length} uyarı` : ''})</span></h4>
-          <ClauseQuestions audit={audit} clause={g.c.no} />
-        </section>
-      ))}
     </>
   )
 }
-
-// ---------------- Kontrol listesinde madde soruları ----------------
 export function ClauseQuestions({ audit, clause }: { audit: Audit; clause: string }) {
   const qs = useLiveQuery(() => db.questions.where({ auditId: audit.id!, clause }).sortBy('createdAt'), [audit.id, clause])
   const [open, setOpen] = useState<number | null>(null)

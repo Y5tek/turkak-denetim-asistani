@@ -90,7 +90,8 @@ export interface Prep {
   f701_034: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sonuc', string>
 }
 export interface PrepOpts { clauses: string[]; perClause: number; topics: string; with034: boolean }
-export interface PrepProgress { sorular: number; uyarilar: number; f034: boolean }
+export interface PrepItem { kind: 'soru' | 'uyarı'; madde: string; text: string; dayanak?: string }
+export interface PrepProgress { sorular: number; uyarilar: number; f034: boolean; items: PrepItem[] }
 // Akış (stream) ile JSON satırları: her satır tek bir soru, uyarı veya F701-034 kaydı.
 // Bağlantı yarıda kesilse bile tamamlanan satırlar korunur.
 export async function generatePrep(audit: Audit, docs: LibDoc[], opts: PrepOpts, onProgress?: (p: PrepProgress) => void): Promise<Prep & { partial?: string }> {
@@ -103,7 +104,7 @@ export async function generatePrep(audit: Audit, docs: LibDoc[], opts: PrepOpts,
 ${noDocs ? 'Bu denetim için doküman yüklenmedi. Soruları standardın şartlarına, TÜRKAK rehberlerine (R20-43, R50-01, R10-12, R20-02) ve bana atanan kapsama göre genel olarak üret; dayanak olarak standart maddesini veya TÜRKAK dokümanını ver. Uyarı üretme. F701-034 satırında alanlara "Kuruluş dokümanları uygulamaya yüklenmediği için değerlendirilmedi." yaz.' : "Ekteki dokümanlar: kuruluşun TÜRKAK Asist'e yüklediği prosedür/talimat/formlar, ilgili mevzuat ve varsa önceki denetim raporları. Soruları BU DOKÜMANLARIN İÇERİĞİNDEN üret: her soru belirli bir dokümana ve onun maddesine/sayfasına dayansın."}
 Görev: Bu denetime hazırlık yap.
 1) Sorular: Şu maddeler için: ${titles}. HER madde için tam ${n} soru üret, ne eksik ne fazla; listede olmayan madde için soru üretme.${opts.topics.trim() ? ' Soruları özellikle şu konulara odakla: ' + opts.topics.trim() + '.' : ''} Her soru sahada sorulacak, doğrulanabilir bir kayıt veya uygulama istesin ("…kaydını gösterin", "…nasıl yapılıyor, gösterin"). Dokümanlar arasındaki çelişkileri, standarda/mevzuata göre eksik görünen yerleri ve kapsamdaki metotları hedefle. ${techOnly(audit) ? 'Rolüm teknik uzman: bana atanan kapsama odaklan.' : ''}
-2) Uyarılar: ${noDocs ? 'Üretme.' : 'Önceki denetim raporlarındaki uygunsuzluklar, gözlemler ve "sonraki denetimde üzerinde durulacak konular" ile doküman incelemesinde gördüğün kritik eksikler; yalnızca yukarıdaki maddeler için.'}
+2) Uyarılar: ${noDocs ? 'Üretme.' : 'Her madde için EN FAZLA 2 kısa uyarı (en fazla 2 cümle): önceki denetim raporlarındaki uygunsuzluk/gözlem ve "sonraki denetimde üzerinde durulacak konular" ile dokümanlar arasındaki çelişki veya standarda göre kritik eksikler; yalnızca yukarıdaki maddeler için. Yüklenmemiş/eksik doküman hakkında uyarı yazma. Asıl iş sorulardır; uyarıları soruların yerine koyma.'}
 3) ${opts.with034 ? 'F701-034 Doküman ve Kayıt Gözden Geçirme Formu taslağı: A akreditasyon standardı ile ilgili bulgular, B TÜRKAK/EA/ILAC/IAF dokümanları ile ilgili bulgular, C talep edilen kapsam ve kayıtları, D onaylanma amaçlı akreditasyon, E dahili kalibrasyon, F belgelendirme programı (ilgisizse "Uygulanabilir değil"); sonuc: "Denetime gitmeye engel bir durum tespit edilmemiştir." veya "Dokümantasyon önemli uygunsuzluklar içermektedir; giderildikten sonra denetime gidilebilir."' : 'F701-034 yazma.'}
 
 ÇIKTI BİÇİMİ (zorunlu): Başka hiçbir metin yazma. Her satıra tek bir JSON nesnesi yaz (JSON Lines), satırları virgülle veya köşeli parantezle birleştirme:
@@ -131,10 +132,13 @@ ${opts.with034 ? '{"t":"f034","A":"...","B":"...","C":"...","D":"...","E":"...",
         else if (o.t === 'f034') out.f701_034 = o
       } catch { /* yarım satır */ }
     }
-    onProgress?.({ sorular: out.sorular.length, uyarilar: out.uyarilar.length, f034: !!out.f701_034 })
+    onProgress?.({ sorular: out.sorular.length, uyarilar: out.uyarilar.length, f034: !!out.f701_034, items: [
+      ...out.sorular.map(q => ({ kind: 'soru' as const, madde: q.madde, text: q.soru, dayanak: q.dayanak })),
+      ...out.uyarilar.map(u => ({ kind: 'uyarı' as const, madde: u.madde, text: u.metin, dayanak: u.kaynak })),
+    ] })
   }
   try {
-    const full = await askStream({ system: SYSTEM_BASE, blocks, maxTokens: Math.min(64000, 8000 + allowed.length * n * 250) }, t => take(t, false))
+    const full = await askStream({ system: SYSTEM_BASE, blocks, maxTokens: Math.min(64000, 4000 + allowed.length * (n * 400 + 700) + (opts.with034 ? 3000 : 0)) }, t => take(t, false))
     take(full, true)
   } catch (e) {
     if (out.sorular.length || out.uyarilar.length) return { ...out, partial: e instanceof Error ? e.message : String(e) }

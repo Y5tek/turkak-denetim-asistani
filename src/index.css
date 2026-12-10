@@ -206,8 +206,26 @@ h3.sub { font-size: 15px; margin: 16px 0 6px; color: var(--muted) }
 .pick { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 2px }
 .pick label.check { align-items: flex-start; margin: 4px 0 }
 .pick small { display: block; color: var(--muted); font-size: 12.5px }
-.genbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; position: sticky; top: 120px; z-index: 3 }
+.genbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px }
+.qlayout { display: grid; gap: 12px; margin: 8px 0 12px; align-items: start }
+.qlayout .box { margin-top: 0 }
+.qmain { display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+@media (min-width: 900px) { .qlayout { grid-template-columns: 360px minmax(0, 1fr) } .clauselist { position: sticky; top: 130px; max-height: calc(100vh - 150px); overflow: auto } }
+.listhead { width: 100%; background: none; border: 0; padding: 0; text-align: left; color: inherit; min-height: 0 }
+.listhead h3 { margin: 0 }
+.cl { list-style: none; padding: 0; margin: 6px 0 0 }
+.cl li { border: 0; padding: 0; margin: 0; max-width: none; background: none }
+.cl label { display: grid; grid-template-columns: 22px 40px 1fr auto; gap: 6px; align-items: center; padding: 7px 6px; border-radius: 8px; font-size: 14px; cursor: pointer; min-height: 40px }
+.cl label:hover { background: var(--bg) }
+.cl li.on label { background: light-dark(#fdeced, #2a1517) }
+.cl input { margin: 0; accent-color: var(--brand); width: 18px; height: 18px }
+.cl .no { font-weight: 700; font-variant-numeric: tabular-nums }
+.cl .cnt { background: var(--brand); color: var(--brand-ink); border-radius: 99px; font-size: 12px; padding: 1px 8px; font-weight: 600 }
+.prepopts .src { margin: 0; font-size: 14px }
+.genrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px }
 .okmsg { background: light-dark(#e8f5ee, #16271f); border-left: 4px solid var(--ok); padding: 8px 10px; border-radius: 6px; font-size: 14px }
 .qgroup { margin: 12px 0 }
 .qgroup h4 { margin: 0 0 4px; font-size: 15px }
 .qgroup .qs { margin-left: 0 }
+.clauselist .presets { flex-wrap: wrap; gap: 2px 4px; margin-top: 6px }
+.clauselist .presets .link { min-height: 32px; padding: 4px 6px }
