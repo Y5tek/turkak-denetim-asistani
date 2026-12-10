@@ -6,7 +6,7 @@ import { addDoc, approxTokens, KIND_LABEL } from './library'
 import { docsFor } from './library'
 import { generatePrep, savePrep, chatAnswer, readPhotos, readingToText } from './features'
 import { REGISTRY, REGISTRY_CHECKED } from './data'
-import { speak } from './speech'
+import { speak, stopSpeaking } from './speech'
 import { fmtDate } from './outputs'
 import { copy, confirmBox, errMsg } from './ui'
 
@@ -170,7 +170,8 @@ export function AssistantTab({ audit, toast, pending, clearPending }: { audit: A
   const [q, setQ] = useState('')
   const [live, setLive] = useState('')
   const [busy, setBusy] = useState(false)
-  const [readAloud, setReadAloud] = useState(true)
+  const [readAloud, setReadAloudState] = useState(() => { try { return localStorage.getItem('ai.readAloud') === '1' } catch { return false } })
+  const setReadAloud = (on: boolean) => { setReadAloudState(on); try { localStorage.setItem('ai.readAloud', on ? '1' : '0') } catch { /* yok */ } if (!on) stopSpeaking() }
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs?.length, live])
 

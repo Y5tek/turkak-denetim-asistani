@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, deleteAudit, type Audit, type Method, type Note, type Finding, type Durum } from './db'
 import { AUDIT_TYPES, ROLES, clausesFor, suggestClause, type Std } from './data'
-import { createRecognizer, speechSupported, speak, parseIntent } from './speech'
+import { createRecognizer, speechSupported, speak, parseIntent, stopSpeaking } from './speech'
 import {
   buildRows, exportForm, reportTexts, closingSummary, findingText, deadlines, exportIcs,
   exportBackup, importBackup, shareBackup, canShareFiles, fmtDate, todayIso, type RowView,
@@ -29,8 +29,15 @@ export default function App() {
   })
   useEffect(() => { try { localStorage.setItem('view', JSON.stringify(view)) } catch { /* yok */ } }, [view])
   const toast = useToast()
+  const [talking, setTalking] = useState(false)
+  useEffect(() => {
+    const h = (e: Event) => setTalking(!!(e as CustomEvent).detail)
+    window.addEventListener('tts', h)
+    return () => window.removeEventListener('tts', h)
+  }, [])
   return (
     <div className="app">
+      {talking && <button className="stoptts" onClick={stopSpeaking}>■ Sesi durdur</button>}
       {view.name === 'list' && <AuditList go={setView} />}
       {view.name === 'new' && <AuditForm go={setView} />}
       {view.name === 'settings' && <Settings go={setView} toast={toast.show} />}

@@ -34,13 +34,21 @@ export function createRecognizer(onText: (finalText: string, interim: string) =>
   return r
 }
 
+const ttsEvent = (on: boolean) => window.dispatchEvent(new CustomEvent('tts', { detail: on }))
 export function speak(text: string) {
   try {
     const u = new SpeechSynthesisUtterance(text)
     u.lang = 'tr-TR'
+    u.onend = () => ttsEvent(false)
+    u.onerror = () => ttsEvent(false)
     speechSynthesis.cancel()
     speechSynthesis.speak(u)
+    ttsEvent(true)
   } catch { /* sesli okuma yoksa sessiz geç */ }
+}
+export function stopSpeaking() {
+  try { speechSynthesis.cancel() } catch { /* yok */ }
+  ttsEvent(false)
 }
 
 export type Intent =
