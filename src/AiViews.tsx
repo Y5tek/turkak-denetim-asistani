@@ -49,7 +49,6 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
     if (files.length) toast(`${files.length} dosya eklendi`)
   }
   const runPrep = async () => {
-    if (!docs?.length) { toast('Önce doküman yükle'); return }
     if (qCount && !(await confirmBox('Mevcut soru listesi ve uyarılar yenileriyle değiştirilecek. Devam edilsin mi?'))) return
     setBusy(true)
     try { await savePrep(audit, await generatePrep(audit, docs)); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
@@ -88,7 +87,8 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
       <section className="box">
         <h3>Ön inceleme ve soru listesi</h3>
         <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde yalnızca 6 ve 7. maddeler.' : ''}</p>
-        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy || !docs?.length} onClick={runPrep}>{busy ? `Dokümanlar inceleniyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : 'Soru listesi ve ön inceleme oluştur'}</button>}
+        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy} onClick={runPrep}>{busy ? `Hazırlanıyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : docs?.length ? 'Soru listesi ve ön inceleme oluştur' : 'Genel soru listesi oluştur (doküman yok)'}</button>}
+        {aiReady() && !docs?.length && !busy && <p className="hint">Bu denetimde henüz doküman yok: sorular standarda ve kapsamına göre genel olur. Kuruluşa özel sorular için yukarıdan prosedür ve talimatları yükle.</p>}
         {busy && <p className="hint">Doküman sayısına göre 1-3 dakika sürebilir; sayfadan ayrılma.</p>}
         {!!qCount && <p className="hint">{qCount} soru ve uyarı Kontrol sekmesinde.</p>}
       </section>

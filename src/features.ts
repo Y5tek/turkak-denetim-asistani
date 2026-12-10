@@ -90,11 +90,11 @@ export interface Prep {
   f701_034: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sonuc', string>
 }
 export async function generatePrep(audit: Audit, docs: LibDoc[]): Promise<Prep> {
-  if (!docs.length) throw new Error('Önce kuruluş dokümanlarını ve varsa mevzuatı yükle.')
   const blocks = await docBlocks(docs)
+  const noDocs = !docs.length
   const allowed = clausesFor(audit.std).filter(c => !techOnly(audit) || /^[67]\./.test(c.no)).map(c => c.no)
   blocks.push({ type: 'text', text: `${auditContext(audit)}
-Ekteki dokümanlar: kuruluşun TÜRKAK Asist'e yüklediği prosedür/talimat/formlar, ilgili mevzuat ve varsa önceki denetim raporları.
+${noDocs ? 'Bu denetim için doküman yüklenmedi. Soruları standardın şartlarına, TÜRKAK rehberlerine (R20-43, R50-01, R10-12, R20-02) ve bana atanan kapsama göre genel olarak üret; dayanak olarak standart maddesini veya TÜRKAK dokümanını ver. Uyarılar boş olabilir. F701-034 alanlarına "Kuruluş dokümanları uygulamaya yüklenmediği için değerlendirilmedi." yaz.' : "Ekteki dokümanlar: kuruluşun TÜRKAK Asist'e yüklediği prosedür/talimat/formlar, ilgili mevzuat ve varsa önceki denetim raporları."}
 Görev: Bu denetime hazırlık yap.
 1) Sorular: ${allowed.join(', ')} maddeleri için, kuruluşun KENDİ dokümanlarına atıf yapan, sahada sorulacak somut denetim soruları üret (madde başına 2-5; önemli/riskli maddelerde daha fazla). Her soru doğrulanabilir bir kayıt veya uygulama istesin ("…kaydını gösterin", "…nasıl yapılıyor, gösterin"). Dokümanlar arasındaki çelişkileri, standarda/mevzuata göre eksik görünen yerleri ve kapsamdaki metotları hedefle. ${techOnly(audit) ? 'Rolüm teknik uzman: yalnızca teknik maddeler ve bana atanan kapsam.' : ''}
 2) Uyarılar: Önceki denetim raporlarındaki uygunsuzluklar, gözlemler ve "sonraki denetimde üzerinde durulacak konular" için, bu denetimde kontrol edilmesi gerekenleri yaz (düzeltici faaliyet etkin mi?). Doküman incelemesinde gördüğün kritik eksikleri de uyarı olarak ekle.
