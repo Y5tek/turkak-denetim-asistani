@@ -1,6 +1,6 @@
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
-import { db, type Audit, type Method, type Note, type RowState, type Finding } from './db'
+import { db, ALL_TABLES, type Audit, type Method, type Note, type RowState, type Finding } from './db'
 import { rowsFor, clausesFor, DEADLINES, type FormRow } from './data'
 
 export const fmtDate = (iso: string) => (iso ? iso.split('-').reverse().join('.') : '')
@@ -93,11 +93,13 @@ export async function exportForm(audit: Audit, method: Method) {
 export async function reportTexts(audit: Audit) {
   const notes = await db.notes.where({ auditId: audit.id! }).sortBy('createdAt')
   const methods = await db.methods.where({ auditId: audit.id! }).toArray()
+  const overrides = await db.reports.where({ auditId: audit.id! }).toArray()
   const mName = (id?: number) => { const m = methods.find(x => x.id === id); return m ? (m.no || m.ad) : '' }
   return clausesFor(audit.std).map(c => {
     const mine = notes.filter(n => n.confirmed && n.clause === c.no)
     const lines = mine.map(n => (n.methodId ? `${mName(n.methodId)}: ` : '') + n.text.trim())
-    return { clause: c, text: lines.join('\n') }
+    const ov = overrides.find(o => o.key === 'c-' + c.no)
+    return { clause: c, raw: lines.join('\n'), text: ov?.text ?? lines.join('\n'), edited: !!ov }
   })
 }
 
@@ -157,11 +159,13 @@ async function keyFrom(pass: string, salt: Uint8Array) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt as BufferSource, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
-export async function exportBackup(pass: string) {
-  const photos = await Promise.all((await db.photos.toArray()).map(async p => ({ ...p, blob: b64(await p.blob.arrayBuffer()), type: p.blob.type })))
+async function backupBlob(pass: string) {
+  const enc = async (rows: { blob: Blob }[]) => Promise.all(rows.map(async r => ({ ...r, blob: b64(await r.blob.arrayBuffer()), type: r.blob.type })))
   const payload = JSON.stringify({
-    v: 1, audits: await db.audits.toArray(), methods: await db.methods.toArray(), notes: await db.notes.toArray(),
-    rows: await db.rows.toArray(), findings: await db.findings.toArray(), marks: await db.marks.toArray(), photos,
+    v: 2, audits: await db.audits.toArray(), methods: await db.methods.toArray(), notes: await db.notes.toArray(),
+    rows: await db.rows.toArray(), findings: await db.findings.toArray(), marks: await db.marks.toArray(),
+    photos: await enc(await db.photos.toArray()), docs: await enc(await db.docs.toArray()),
+    questions: await db.questions.toArray(), chat: await db.chat.toArray(), reports: await db.reports.toArray(),
   })
   let out: string
   if (pass) {
@@ -169,7 +173,17 @@ export async function exportBackup(pass: string) {
     const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(pass, salt), new TextEncoder().encode(payload))
     out = JSON.stringify({ enc: 1, salt: b64(salt.buffer), iv: b64(iv.buffer), data: b64(ct) })
   } else out = payload
-  download(new Blob([out], { type: 'application/json' }), `turkak-yedek-${todayIso()}.json`)
+  return new Blob([out], { type: 'application/json' })
+}
+const backupName = () => `turkak-yedek-${todayIso()}.json`
+export async function exportBackup(pass: string) { download(await backupBlob(pass), backupName()) }
+export const canShareFiles = () => {
+  try { return !!navigator.canShare?.({ files: [new File(['x'], 'x.json', { type: 'application/json' })] }) } catch { return false }
+}
+// Android paylaşım menüsü: "Drive'a kaydet" seçilerek yedek doğrudan Google Drive'a gider
+export async function shareBackup(pass: string) {
+  const file = new File([await backupBlob(pass)], backupName(), { type: 'application/json' })
+  await navigator.share({ files: [file], title: 'TÜRKAK Denetim Asistanı yedeği' })
 }
 export async function importBackup(file: File, pass: string) {
   let obj = JSON.parse(await file.text())
@@ -177,10 +191,12 @@ export async function importBackup(file: File, pass: string) {
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(obj.iv) }, await keyFrom(pass, unb64(obj.salt)), unb64(obj.data))
     obj = JSON.parse(new TextDecoder().decode(pt))
   }
-  await db.transaction('rw', [db.audits, db.methods, db.notes, db.photos, db.rows, db.findings, db.marks], async () => {
-    await Promise.all([db.audits.clear(), db.methods.clear(), db.notes.clear(), db.photos.clear(), db.rows.clear(), db.findings.clear(), db.marks.clear()])
+  const dec = (rows: any[] = []) => rows.map(r => ({ ...r, blob: new Blob([unb64(r.blob)], { type: r.type }), type: undefined }))
+  await db.transaction('rw', ALL_TABLES(), async () => {
+    for (const t of ALL_TABLES()) await t.clear()
     await db.audits.bulkAdd(obj.audits); await db.methods.bulkAdd(obj.methods); await db.notes.bulkAdd(obj.notes)
     await db.rows.bulkAdd(obj.rows); await db.findings.bulkAdd(obj.findings); await db.marks.bulkAdd(obj.marks)
-    await db.photos.bulkAdd(obj.photos.map((p: any) => ({ id: p.id, auditId: p.auditId, createdAt: p.createdAt, blob: new Blob([unb64(p.blob)], { type: p.type }) })))
+    await db.photos.bulkAdd(dec(obj.photos)); await db.docs.bulkAdd(dec(obj.docs))
+    await db.questions.bulkAdd(obj.questions ?? []); await db.chat.bulkAdd(obj.chat ?? []); await db.reports.bulkAdd(obj.reports ?? [])
   })
 }

@@ -5,18 +5,15 @@ import { AUDIT_TYPES, ROLES, clausesFor, suggestClause, type Std } from './data'
 import { createRecognizer, speechSupported, speak, parseIntent } from './speech'
 import {
   buildRows, exportForm, reportTexts, closingSummary, findingText, deadlines, exportIcs,
-  exportBackup, importBackup, fmtDate, todayIso, type RowView,
+  exportBackup, importBackup, shareBackup, canShareFiles, fmtDate, todayIso, type RowView,
 } from './outputs'
+import { copy, confirmBox, errMsg } from './ui'
+import { aiReady } from './ai'
+import { draftFinding, polishClause, draftResultReport, setReport } from './features'
+import { DocsTab, AssistantTab, ClauseQuestions, WarningsBanner, PhotoRead, AiSettings, Registry, NeedKey } from './AiViews'
 
 type View = { name: 'list' } | { name: 'new' } | { name: 'settings' } | { name: 'audit'; id: number }
-type Tab = 'notlar' | 'kontrol' | 'formlar' | 'bulgular' | 'rapor' | 'sureler'
-
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); return true } catch {
-    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select()
-    const ok = document.execCommand('copy'); ta.remove(); return ok
-  }
-}
+type Tab = 'notlar' | 'kontrol' | 'formlar' | 'bulgular' | 'rapor' | 'dokumanlar' | 'asistan' | 'sureler'
 
 function useToast() {
   const [msg, setMsg] = useState('')
@@ -49,7 +46,7 @@ function AuditList({ go }: { go: (v: View) => void }) {
     <>
       <header className="top">
         <h1>Denetimlerim</h1>
-        <button className="ghost" onClick={() => go({ name: 'settings' })}>Yedek</button>
+        <button className="ghost" onClick={() => go({ name: 'settings' })}>Ayarlar</button>
       </header>
       <main className="pad">
         <button className="primary wide" onClick={() => go({ name: 'new' })}>+ Yeni denetim</button>
@@ -113,6 +110,7 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
   const [editing, setEditing] = useState(false)
   const [methodId, setMethodId] = useState<number | undefined>()
   const [live, setLive] = useState('')
+  const [pendingQ, setPendingQ] = useState<string | undefined>()
   const [listening, setListening] = useState(false)
   const recRef = useRef<ReturnType<typeof createRecognizer> | null>(null)
   const textRef = useRef('')
@@ -130,6 +128,7 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
 
   const handleVoice = async (raw: string) => {
     if (!raw.trim()) return
+    if (tab === 'asistan') { setPendingQ(raw.trim()); return }
     const it = parseIntent(raw)
     const lastNote = async () => (await db.notes.where({ auditId: id }).sortBy('createdAt')).pop()
     switch (it.kind) {
@@ -139,6 +138,7 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
         setTab('kontrol'); break
       }
       case 'closing': setTab('bulgular'); speak('Kapanış özeti bulgular sekmesinde.'); break
+      case 'ask': setTab('asistan'); setPendingQ(it.text); break
       case 'photo': photoInput.current?.click(); break
       case 'clause': {
         const n = await lastNote()
@@ -205,16 +205,18 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
         <button className="ghost" onClick={() => setEditing(true)}>Bilgiler</button>
       </header>
       <nav className="tabs">
-        {([['notlar', 'Notlar'], ['kontrol', 'Kontrol'], ['formlar', 'Formlar'], ['bulgular', 'Bulgular'], ['rapor', 'Rapor'], ['sureler', 'Süreler']] as [Tab, string][]).map(([k, l]) =>
+        {([['notlar', 'Notlar'], ['kontrol', 'Kontrol'], ['formlar', 'Formlar'], ['bulgular', 'Bulgular'], ['rapor', 'Rapor'], ['dokumanlar', 'Dokümanlar'], ['asistan', 'Asistan'], ['sureler', 'Süreler']] as [Tab, string][]).map(([k, l]) =>
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
       </div>
       <main className="pad withmic">
-        {tab === 'notlar' && <NotesTab audit={audit} methodId={methodId} setMethodId={setMethodId} addNote={addNote} onPhotoClick={() => photoInput.current?.click()} />}
+        {tab === 'notlar' && <NotesTab audit={audit} methodId={methodId} setMethodId={setMethodId} addNote={addNote} onPhotoClick={() => photoInput.current?.click()} toast={toast} />}
         {tab === 'kontrol' && <ChecklistTab audit={audit} />}
         {tab === 'formlar' && <FormsTab audit={audit} toast={toast} />}
         {tab === 'bulgular' && <FindingsTab audit={audit} toast={toast} />}
         {tab === 'rapor' && <ReportTab audit={audit} toast={toast} />}
+        {tab === 'dokumanlar' && <DocsTab audit={audit} toast={toast} />}
+        {tab === 'asistan' && <AssistantTab audit={audit} toast={toast} pending={pendingQ} clearPending={() => setPendingQ(undefined)} />}
         {tab === 'sureler' && <DeadlinesTab audit={audit} />}
         <div className="danger-zone">
           <button className="link danger" onClick={async () => { if (await confirmBox('Bu denetim ve tüm notları kalıcı olarak silinsin mi?')) { await deleteAudit(id); go({ name: 'list' }) } }}>Denetimi sil</button>
@@ -233,9 +235,6 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
 
 const stdName = (s: Std) => (s === '17025' ? 'TS EN ISO/IEC 17025:2017' : 'TS EN ISO/IEC 17020:2012')
 
-function confirmBox(msg: string): Promise<boolean> {
-  return Promise.resolve(window.confirm(msg))
-}
 
 async function setRow(methodId: number, rowKey: number, patch: { durum?: Durum; text?: string }) {
   const ex = await db.rows.where({ methodId, rowKey }).first()
@@ -263,9 +262,9 @@ function MethodPicker({ audit, value, onChange }: { audit: Audit; value?: number
   )
 }
 
-function NotesTab({ audit, methodId, setMethodId, addNote, onPhotoClick }: {
+function NotesTab({ audit, methodId, setMethodId, addNote, onPhotoClick, toast }: {
   audit: Audit; methodId?: number; setMethodId: (v?: number) => void
-  addNote: (t: string, s: Note['source'], p?: number[]) => Promise<unknown>; onPhotoClick: () => void
+  addNote: (t: string, s: Note['source'], p?: number[]) => Promise<unknown>; onPhotoClick: () => void; toast: (m: string) => void
 }) {
   const [text, setText] = useState('')
   const notes = useLiveQuery(() => db.notes.where({ auditId: audit.id! }).reverse().sortBy('createdAt'), [audit.id])
@@ -283,14 +282,14 @@ function NotesTab({ audit, methodId, setMethodId, addNote, onPhotoClick }: {
       </div>
       {pending > 0 && <p className="hint">{pending} notun maddesi onay bekliyor. Önerilen maddeyi onayla ya da değiştir.</p>}
       <ul className="notes">
-        {notes?.map(n => <NoteItem key={n.id} n={n} audit={audit} methods={methods ?? []} />)}
+        {notes?.map(n => <NoteItem key={n.id} n={n} audit={audit} methods={methods ?? []} toast={toast} />)}
       </ul>
       {notes?.length === 0 && <p className="empty">Henüz not yok.</p>}
     </>
   )
 }
 
-function NoteItem({ n, audit, methods }: { n: Note; audit: Audit; methods: Method[] }) {
+function NoteItem({ n, audit, methods, toast }: { n: Note; audit: Audit; methods: Method[]; toast: (m: string) => void }) {
   const [edit, setEdit] = useState(false)
   const [text, setText] = useState(n.text)
   const photos = useLiveQuery(() => db.photos.where('id').anyOf(n.photoIds).toArray(), [n.photoIds.join(',')])
@@ -318,6 +317,7 @@ function NoteItem({ n, audit, methods }: { n: Note; audit: Audit; methods: Metho
         </div>
       ) : <p className="text" onClick={() => setEdit(true)}>{n.text || <em className="muted">Açıklama eklemek için dokun</em>}</p>}
       {urls.length > 0 && <div className="thumbs">{urls.map(u => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="Fotoğraf delili" /></a>)}</div>}
+      <PhotoRead n={n} audit={audit} toast={toast} />
       <div className="clause">
         <select value={n.clause ?? n.suggested ?? ''} onChange={e => db.notes.update(n.id!, { clause: e.target.value || undefined, confirmed: !!e.target.value })}>
           <option value="">Madde seç</option>
@@ -353,16 +353,20 @@ function ChecklistTab({ audit }: { audit: Audit }) {
         <strong>{missing.length}</strong> maddede henüz onaylanmış not yok
         <button className="secondary" onClick={() => speak(missing.length ? `Eksik maddeler: ${missing.map(c => c.no + ' ' + c.title).join('. ')}` : 'Eksik madde yok.')}>Sesli oku</button>
       </div>
+      <WarningsBanner audit={audit} />
       <label className="check"><input type="checkbox" checked={onlyTech} onChange={e => setOnlyTech(e.target.checked)} /> Yalnızca teknik maddeler (6 ve 7)</label>
       <ul className="clauses">
         {list.map(c => {
           const n = count(c.no), ud = isUd(c.no)
           return (
             <li key={c.no} className={n ? 'done' : ud ? 'ud' : 'todo'}>
-              <span className="no">{c.no}</span>
-              <div><strong>{c.title}</strong>{c.hint && <small>{c.hint}</small>}</div>
-              <span className="cnt">{ud ? 'UD' : n ? `${n} not` : 'Eksik'}</span>
-              <button className="link" onClick={() => toggleUd(c.no)}>{ud ? 'Geri al' : 'UD'}</button>
+              <div className="crow">
+                <span className="no">{c.no}</span>
+                <div><strong>{c.title}</strong>{c.hint && <small>{c.hint}</small>}</div>
+                <span className="cnt">{ud ? 'UD' : n ? `${n} not` : 'Eksik'}</span>
+                <button className="link" onClick={() => toggleUd(c.no)}>{ud ? 'Geri al' : 'UD'}</button>
+              </div>
+              <ClauseQuestions audit={audit} clause={c.no} />
             </li>
           )
         })}
@@ -462,7 +466,7 @@ function FindingsTab({ audit, toast }: { audit: Audit; toast: (m: string) => voi
   const findings = useLiveQuery(() => db.findings.where({ auditId: audit.id! }).sortBy('createdAt'), [audit.id])
   const [edit, setEdit] = useState<Finding | null>(null)
   const blank = (): Finding => ({ auditId: audit.id!, tip: 'Uygunsuzluk', clause: '', sart: '', ifade: '', delil: '', createdAt: Date.now() })
-  if (edit) return <FindingForm audit={audit} f={edit} all={findings ?? []} done={() => setEdit(null)} />
+  if (edit) return <FindingForm audit={audit} f={edit} all={findings ?? []} done={() => setEdit(null)} toast={toast} />
   const summary = findings ? closingSummary(audit, findings) : ''
   return (
     <>
@@ -485,8 +489,20 @@ function FindingsTab({ audit, toast }: { audit: Audit; toast: (m: string) => voi
   )
 }
 
-function FindingForm({ audit, f: init, all, done }: { audit: Audit; f: Finding; all: Finding[]; done: () => void }) {
+function FindingForm({ audit, f: init, all, done, toast }: { audit: Audit; f: Finding; all: Finding[]; done: () => void; toast: (m: string) => void }) {
   const [f, setF] = useState<Finding>(init)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [why, setWhy] = useState('')
+  const improve = async () => {
+    if (!f.ifade.trim()) { toast('Önce bulguyu kısaca yaz veya söyle'); return }
+    setAiBusy(true)
+    try {
+      const d = await draftFinding(f, audit)
+      setF({ ...f, tip: d.tip === 'Gözlem' ? 'Gözlem' : 'Uygunsuzluk', clause: d.clause || f.clause, sart: d.sart || f.sart, ifade: d.ifade || f.ifade, delil: d.delil || f.delil, sinif: d.sinif ?? f.sinif, takip: d.takip ?? f.takip })
+      setWhy(d.gerekce ?? '')
+    } catch (e) { toast(errMsg(e)) }
+    setAiBusy(false)
+  }
   const set = (k: keyof Finding) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
   const sameClauseMinor = all.filter(x => x.id !== f.id && x.tip === 'Uygunsuzluk' && x.sinif === 'Küçük' && x.clause && x.clause === f.clause).length
   const advice = /(yapılmalı|yapmalı|önerilir|tavsiye|sağlanmalı|oluşturulmalı|güncellenmeli)/i.test(f.ifade)
@@ -499,6 +515,8 @@ function FindingForm({ audit, f: init, all, done }: { audit: Audit; f: Finding; 
       </div>
       <label>Esas alınan şart (standart, TÜRKAK dokümanı veya UDK dokümanı ve maddesi)<input value={f.sart} onChange={set('sart')} /></label>
       <label>Bulgu ifadesi<textarea rows={4} value={f.ifade} onChange={set('ifade')} required /></label>
+      {aiReady() && <button type="button" className="secondary" disabled={aiBusy} onClick={improve}>{aiBusy ? 'Düzenleniyor…' : 'Yapay zekâ ile F701-018 diline çevir'}</button>}
+      {why && <p className="hint">Sınıf önerisinin gerekçesi: {why} Son karar senin; kontrol edip kaydet.</p>}
       {advice && <p className="warn">İfade çözüm önerisi içeriyor gibi. Denetçi uygunsuzluğun çözümüne yönelik telkinde bulunamaz (T701-13 4.2.e); yalnızca neyin karşılanmadığını yaz.</p>}
       <label>Objektif delil (kayıt, doküman no, gözlem)<textarea rows={2} value={f.delil} onChange={set('delil')} /></label>
       {f.tip === 'Uygunsuzluk' ? <>
@@ -519,22 +537,52 @@ function FindingForm({ audit, f: init, all, done }: { audit: Audit; f: Finding; 
 }
 
 function ReportTab({ audit, toast }: { audit: Audit; toast: (m: string) => void }) {
-  const tick = useLiveQuery(() => db.notes.where({ auditId: audit.id! }).toArray(), [audit.id])
+  const tick = useLiveQuery(async () => (await db.notes.where({ auditId: audit.id! }).count()) + ':' + (await db.reports.where({ auditId: audit.id! }).toArray()).map(r => r.text.length).join(','), [audit.id])
+  const f019 = useLiveQuery(() => db.reports.where({ auditId: audit.id!, key: 'f701-019' }).first(), [audit.id])
   const [items, setItems] = useState<Awaited<ReturnType<typeof reportTexts>>>([])
+  const [busy, setBusy] = useState('')
   useEffect(() => { reportTexts(audit).then(setItems) }, [tick, audit])
   const tech = audit.rol === 'Teknik uzman'
+  const lead = audit.rol.startsWith('Ekip lideri')
+  const shown = items.filter(i => !tech || /^[67]\./.test(i.clause.no) || i.text)
+  const polish = async (no: string, raw: string) => {
+    setBusy(no)
+    try { await setReport(audit.id!, 'c-' + no, await polishClause(audit, no, raw)); toast(`${no} rapor diline çevrildi`) } catch (e) { toast(errMsg(e)) }
+    setBusy('')
+  }
+  const exportPack = async () => {
+    const lines = shown.filter(i => i.text).map(i => `### ${i.clause.no} ${i.clause.title}\n${i.text}`)
+    const pack = `TÜRKAK Asist'te açık olan "${audit.std === '17025' ? 'Öz Değerlendirme ve Denetim Raporu (F701-020)' : 'Öz Değerlendirme ve Denetim Raporu (F701-024)'}" online formunda, Bölüm 3'teki her maddenin denetim ekibi değerlendirme alanına aşağıdaki metni yaz. Kuruluşun doldurduğu alanlara dokunma, U/G kutularını işaretleme, kaydetme veya gönderme düğmesine basma; doldurduktan sonra bana göster.\n\n${lines.join('\n\n')}`
+    await copy(pack); toast('Aktarım paketi kopyalandı; Chrome\'da Claude paneline yapıştır')
+  }
   return (
     <>
       <p className="hint">{audit.std === '17025' ? 'F701-020' : 'F701-024'} Bölüm 3, madde madde. Her metni TÜRKAK Asist'teki ilgili alana yapıştır.{tech ? ' Teknik uzman rolünde yalnızca kendi kapsamının maddelerini doldur; Bölüm 2 ve 4 genellikle ekip liderindedir.' : ''}</p>
+      {!aiReady() && <NeedKey />}
+      <button className="secondary wide" onClick={exportPack}>TÜRKAK Asist aktarım paketi (Claude in Chrome için)</button>
       <ul className="report">
-        {items.filter(i => !tech || /^[67]\./.test(i.clause.no) || i.text).map(i => (
+        {shown.map(i => (
           <li key={i.clause.no}>
-            <div className="rowhead"><strong>{i.clause.no} {i.clause.title}</strong>
+            <div className="rowhead row-between"><strong>{i.clause.no} {i.clause.title}</strong>
               <button className="secondary" disabled={!i.text} onClick={async () => { await copy(i.text); toast(`${i.clause.no} metni kopyalandı`) }}>Kopyala</button></div>
-            {i.text ? <pre>{i.text}</pre> : <p className="muted">Not yok</p>}
+            {i.text ? (i.edited
+              ? <textarea rows={Math.min(10, i.text.split('\n').length + 2)} defaultValue={i.text} key={i.text.length} onBlur={e => setReport(audit.id!, 'c-' + i.clause.no, e.target.value)} />
+              : <pre>{i.text}</pre>) : <p className="muted">Not yok</p>}
+            {i.raw && <div className="row">
+              {i.edited && <button className="link" onClick={async () => { await db.reports.where({ auditId: audit.id!, key: 'c-' + i.clause.no }).delete() }}>Ham notlara dön</button>}
+              {aiReady() && <button className="link" disabled={!!busy} onClick={() => polish(i.clause.no, i.raw)}>{busy === i.clause.no ? 'Yazılıyor…' : i.edited ? 'Yeniden yaz' : 'Rapor diline çevir'}</button>}
+            </div>}
           </li>
         ))}
       </ul>
+      {lead && <section className="box">
+        <div className="rowhead row-between"><h3>F701-019 Denetim Sonuç Raporu</h3>{f019?.text && <button className="secondary" onClick={async () => { await copy(f019.text); toast('F701-019 metni kopyalandı') }}>Kopyala</button>}</div>
+        <p className="hint">Ekip lideri doldurur. Değerlendirme ve akreditasyon önerisi ile sonraki denetimde üzerinde durulacak konular.</p>
+        {f019?.text && <textarea rows={10} defaultValue={f019.text} key={f019.text.length} onBlur={e => setReport(audit.id!, 'f701-019', e.target.value)} />}
+        {aiReady() && <button className="primary wide" disabled={busy === '019'} onClick={async () => {
+          setBusy('019'); try { await setReport(audit.id!, 'f701-019', await draftResultReport(audit)) } catch (e) { toast(errMsg(e)) } setBusy('')
+        }}>{busy === '019' ? 'Hazırlanıyor…' : f019?.text ? 'Taslağı yeniden oluştur' : 'Taslak oluştur'}</button>}
+      </section>}
     </>
   )
 }
@@ -569,18 +617,24 @@ function Settings({ go, toast }: { go: (v: View) => void; toast: (m: string) => 
   const [file, setFile] = useState<File | null>(null)
   return (
     <>
-      <header className="top"><button className="ghost" onClick={() => go({ name: 'list' })}>‹ Geri</button><h1>Yedek ve aktarım</h1></header>
+      <header className="top"><button className="ghost" onClick={() => go({ name: 'list' })}>‹ Geri</button><h1>Ayarlar</h1></header>
       <main className="pad form">
-        <p className="hint">Veriler yalnızca bu cihazdaki tarayıcıda tutulur. Başka cihaza geçmek veya yedeklemek için şifreli yedek dosyası al, diğer cihazda geri yükle.</p>
+        <AiSettings toast={toast} />
+        <hr />
+        <h2>Yedek ve cihazlar arası aktarım</h2>
+        <p className="hint">Veriler yalnızca bu cihazdaki tarayıcıda tutulur. Başka cihaza geçmek için şifreli yedek al; telefonda "Drive'a paylaş" ile Google Drive'a kaydet, diğer cihazda Drive'dan indirip geri yükle.</p>
         <label>Yedek parolası<input type="password" value={pass} onChange={e => setPass(e.target.value)} autoComplete="new-password" /></label>
         {!pass && <p className="warn">Parolasız yedek şifrelenmez.</p>}
-        <button className="primary wide" onClick={async () => { await exportBackup(pass); toast('Yedek dosyası indirildi') }}>Yedek al</button>
+        {canShareFiles() && <button className="primary wide" onClick={async () => { try { await shareBackup(pass) } catch (e) { if ((e as Error).name !== 'AbortError') toast(errMsg(e)) } }}>Drive'a paylaş (yedek)</button>}
+        <button className={canShareFiles() ? 'secondary wide' : 'primary wide'} onClick={async () => { await exportBackup(pass); toast('Yedek dosyası indirildi') }}>Yedeği indir</button>
         <hr />
         <label>Yedek dosyası<input type="file" accept="application/json,.json" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
         <button className="secondary wide" disabled={!file} onClick={async () => {
           if (!file || !(await confirmBox('Bu cihazdaki tüm veriler yedektekiyle değiştirilecek. Devam edilsin mi?'))) return
           try { await importBackup(file, pass); toast('Yedek geri yüklendi'); go({ name: 'list' }) } catch { toast('Yedek açılamadı; parolayı kontrol et') }
         }}>Geri yükle</button>
+        <hr />
+        <Registry />
       </main>
     </>
   )

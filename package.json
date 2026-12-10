@@ -13,6 +13,8 @@
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "docxtemplater": "^3.71.2",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
     "pizzip": "^3.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

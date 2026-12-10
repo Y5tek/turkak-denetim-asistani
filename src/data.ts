@@ -185,3 +185,26 @@ export const DEADLINES: Deadline[] = [
   { key: 'sonuc', title: 'Denetim sonuç raporunu hazırla', source: 'T701-13 4.5.2', months: 4, note: 'DÖF kayıtları yüklendikten sonra 1 ay; en geç tarih' },
   { key: 'imha', title: 'Islak imzalı kayıtların saklama süresi doluyor', source: 'T701-13 4.4.1', years: 5 },
 ]
+
+// TÜRKAK doküman sicili (TÜRKAK Asist'ten 10.12.2026'da alınan revizyonlar)
+export interface RegDoc { code: string; name: string; rev: string; date?: string }
+export const REGISTRY_CHECKED = '2026-12-10'
+export const REGISTRY: RegDoc[] = [
+  { code: 'F701-018', name: 'Uygunsuzluk ve Düzeltici Faaliyet Bildirim Formu', rev: '06' },
+  { code: 'F701-019', name: 'Denetim Sonuç Raporu', rev: '05' },
+  { code: 'F701-020', name: 'Laboratuvar Akreditasyonu İçin Öz Değerlendirme ve Denetim Raporu', rev: '10' },
+  { code: 'F701-024', name: 'TS EN ISO/IEC 17020 Öz Değerlendirme ve Denetim Raporu', rev: '09' },
+  { code: 'F701-026', name: 'Deney ve Kalibrasyon Laboratuvarı Kontrol Formu', rev: '04' },
+  { code: 'F701-032', name: 'Muayene Kuruluşları İçin Kontrol Formu', rev: '03' },
+  { code: 'F701-034', name: 'Doküman ve Kayıt Gözden Geçirme Formu', rev: '08' },
+  { code: 'F701-037', name: 'Saha Denetiminde Objektif Delil Kayıt Formu', rev: '03' },
+  { code: 'F701-056', name: 'Muayene Kuruluşları İçin Tanık Denetim Objektif Delil Kayıt Formu', rev: '03' },
+  { code: 'P503', name: 'Uygunsuzlukların Kontrolü ve DÖF Prosedürü', rev: '06', date: '2023-11-29' },
+  { code: 'P701', name: 'Uygunluk Değerlendirme Kuruluşlarının Akreditasyonu Prosedürü', rev: '20', date: '2024-06-11' },
+  { code: 'T502-02', name: 'Bilgilerin Gizliliği ve Güvenliği Talimatı', rev: '04', date: '2019-04-29' },
+  { code: 'T701-13', name: 'Denetim Ekibi Çalışma Talimatı', rev: '11', date: '2023-11-30' },
+  { code: 'R10-12', name: 'Metrolojik İzlenebilirlik Rehberi', rev: '05', date: '2021-04-28' },
+  { code: 'R20-02', name: 'Deney/Analiz Sonuçlarında Ölçüm Belirsizliği Tahmini İçin TÜRKAK Prensipleri', rev: '02', date: '2025-10-02' },
+  { code: 'R20-43', name: 'Laboratuvarların Akreditasyonuna Dair Rehber', rev: '02', date: '2023-11-24' },
+  { code: 'R50-01', name: 'Muayene Kuruluşlarının Akreditasyonuna Dair Rehber', rev: '06', date: '2023-11-29' },
+]

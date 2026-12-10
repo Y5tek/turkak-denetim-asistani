@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db, type Audit, type DocKind, type Note } from './db'
+import { aiReady, getKey, setKey, getModel, setModel, getMask, setMask, getUsage, MODELS } from './ai'
+import { addDoc, approxTokens, KIND_LABEL } from './library'
+import { docsFor } from './library'
+import { generatePrep, savePrep, chatAnswer, readPhotos, readingToText } from './features'
+import { REGISTRY, REGISTRY_CHECKED } from './data'
+import { speak } from './speech'
+import { fmtDate } from './outputs'
+import { copy, confirmBox, errMsg } from './ui'
+
+function useBusy() {
+  const [busy, setBusy] = useState(false)
+  const [secs, setSecs] = useState(0)
+  useEffect(() => {
+    if (!busy) return
+    setSecs(0)
+    const t = setInterval(() => setSecs(s => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [busy])
+  return { busy, secs, setBusy }
+}
+
+export function NeedKey() {
+  return <p className="warn">Yapay zekâ özellikleri için ana ekrandaki <strong>Ayarlar</strong>'dan Anthropic API anahtarını gir.</p>
+}
+
+// ---------------- Dokümanlar sekmesi ----------------
+export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => void }) {
+  const docs = useLiveQuery(() => docsFor(audit.id!), [audit.id])
+  const prepText = useLiveQuery(() => db.reports.where({ auditId: audit.id!, key: 'f701-034' }).first(), [audit.id])
+  const qCount = useLiveQuery(() => db.questions.where({ auditId: audit.id! }).count(), [audit.id])
+  const [kind, setKind] = useState<DocKind>('udk')
+  const [global, setGlobal] = useState(false)
+  const [loading, setLoading] = useState('')
+  const { busy, secs, setBusy } = useBusy()
+  const input = useRef<HTMLInputElement>(null)
+  const tokens = (docs ?? []).reduce((s, d) => s + approxTokens(d), 0)
+
+  const onFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    for (const f of files) {
+      setLoading(`${f.name} okunuyor…`)
+      try { await addDoc(f, global ? 0 : audit.id!, kind) } catch (err) { toast(`${f.name}: ${errMsg(err)}`) }
+    }
+    setLoading('')
+    if (files.length) toast(`${files.length} dosya eklendi`)
+  }
+  const runPrep = async () => {
+    if (!docs?.length) { toast('Önce doküman yükle'); return }
+    if (qCount && !(await confirmBox('Mevcut soru listesi ve uyarılar yenileriyle değiştirilecek. Devam edilsin mi?'))) return
+    setBusy(true)
+    try { await savePrep(audit, await generatePrep(audit, docs)); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
+    setBusy(false)
+  }
+
+  return (
+    <>
+      <p className="hint">Kuruluşun TÜRKAK Asist'e yüklediği prosedür, talimat ve formları; kapsamının mevzuatını ve önceki denetim raporlarını buraya ekle. Dosyalar bu cihazda saklanır; yapay zekâ işlemlerinde olduğu gibi gönderilir.</p>
+      <div className="composer form">
+        <label>Doküman türü<select value={kind} onChange={e => setKind(e.target.value as DocKind)}>
+          {(Object.keys(KIND_LABEL) as DocKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select></label>
+        <label className="check"><input type="checkbox" checked={global} onChange={e => setGlobal(e.target.checked)} /> Tüm denetimlerimde kullan (genel kütüphane; mevzuat için uygun)</label>
+        <button className="primary" disabled={!!loading} onClick={() => input.current?.click()}>{loading || 'Dosya seç (PDF, Word, fotoğraf)'}</button>
+        <input ref={input} type="file" multiple hidden accept=".pdf,.docx,.txt,.md,image/*,application/pdf" onChange={onFiles} />
+      </div>
+      {(Object.keys(KIND_LABEL) as DocKind[]).map(k => {
+        const list = (docs ?? []).filter(d => d.kind === k)
+        if (!list.length) return null
+        return (
+          <section key={k}>
+            <h3 className="sub">{KIND_LABEL[k]}</h3>
+            <ul className="docs">
+              {list.map(d => (
+                <li key={d.id}>
+                  <div><strong>{d.name}</strong><small>{d.pages ? `${d.pages} sayfa · ` : ''}{d.text ? `${Math.round(d.text.length / 1000)} bin karakter` : d.mime === 'application/pdf' ? 'taranmış PDF, görsel olarak okunacak' : 'görsel'}{d.auditId === 0 ? ' · genel kütüphane' : ''}</small></div>
+                  <button className="link danger" onClick={async () => { if (await confirmBox(`${d.name} kütüphaneden silinsin mi?`)) await db.docs.delete(d.id!) }}>Sil</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+      {!!docs?.length && <p className="hint">Toplam yaklaşık {Math.round(tokens / 1000)} bin token. {tokens > 800000 ? 'Bu, yapay zekânın tek seferde okuyabileceği sınıra yakın; gereksiz dokümanları çıkar.' : ''}</p>}
+      <section className="box">
+        <h3>Ön inceleme ve soru listesi</h3>
+        <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde yalnızca 6 ve 7. maddeler.' : ''}</p>
+        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy || !docs?.length} onClick={runPrep}>{busy ? `Dokümanlar inceleniyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : 'Soru listesi ve ön inceleme oluştur'}</button>}
+        {busy && <p className="hint">Doküman sayısına göre 1-3 dakika sürebilir; sayfadan ayrılma.</p>}
+        {!!qCount && <p className="hint">{qCount} soru ve uyarı Kontrol sekmesinde.</p>}
+      </section>
+      {prepText?.text && <section className="box">
+        <div className="rowhead row-between"><h3>F701-034 Doküman ve Kayıt Gözden Geçirme taslağı</h3><button className="secondary" onClick={async () => { await copy(prepText.text); toast('F701-034 taslağı kopyalandı') }}>Kopyala</button></div>
+        <textarea rows={10} defaultValue={prepText.text} key={String(prepText.id) + prepText.text.length} onBlur={e => db.reports.update(prepText.id!, { text: e.target.value })} />
+        <p className="hint">T701-13: bulgular görevlendirmeden sonra en geç 1 ay içinde portal üzerinden doldurulur.</p>
+      </section>}
+    </>
+  )
+}
+
+// ---------------- Kontrol listesinde madde soruları ----------------
+export function ClauseQuestions({ audit, clause }: { audit: Audit; clause: string }) {
+  const qs = useLiveQuery(() => db.questions.where({ auditId: audit.id!, clause }).sortBy('createdAt'), [audit.id, clause])
+  const [open, setOpen] = useState<number | null>(null)
+  const [ans, setAns] = useState('')
+  if (!qs?.length) return null
+  return (
+    <ul className="qs">
+      {qs.map(q => (
+        <li key={q.id} className={q.kind === 'uyarı' ? 'warnq' : q.asked ? 'asked' : ''}>
+          <div className="qtext">
+            <span>{q.kind === 'uyarı' ? '⚠ ' : ''}{q.text}</span>
+            {q.dayanak && <small>{q.dayanak}</small>}
+          </div>
+          {q.kind === 'soru' && <div className="row">
+            <button className="link" onClick={() => db.questions.update(q.id!, { asked: !q.asked })}>{q.asked ? 'Soruldu ✓' : 'Soruldu'}</button>
+            <button className="link" onClick={() => { setOpen(open === q.id ? null : q.id!); setAns('') }}>Cevabı not al</button>
+          </div>}
+          {open === q.id && <div className="composer">
+            <textarea rows={3} value={ans} onChange={e => setAns(e.target.value)} placeholder="Görülen kayıt, cevap, tespit" autoFocus />
+            <div className="row"><button className="primary" disabled={!ans.trim()} onClick={async () => {
+              await db.notes.add({ auditId: audit.id!, text: `${q.text} → ${ans.trim()}`, source: 'yazı', clause, suggested: clause, confirmed: true, photoIds: [], createdAt: Date.now() })
+              await db.questions.update(q.id!, { asked: true }); setOpen(null)
+            }}>Not olarak kaydet</button></div>
+          </div>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function WarningsBanner({ audit }: { audit: Audit }) {
+  const ws = useLiveQuery(() => db.questions.where({ auditId: audit.id! }).filter(q => q.kind === 'uyarı').toArray(), [audit.id])
+  if (!ws?.length) return null
+  return <p className="warn">Önceki raporlardan ve doküman incelemesinden {ws.length} uyarı var; ilgili maddelerin altında ⚠ ile gösteriliyor.</p>
+}
+
+// ---------------- Fotoğraf okuma ----------------
+export function PhotoRead({ n, audit, toast }: { n: Note; audit: Audit; toast: (m: string) => void }) {
+  const { busy, setBusy } = useBusy()
+  if (!n.photoIds.length) return null
+  if (n.reading) return (
+    <div className="reading">
+      <small className="muted">Okunan: {n.reading.tur}</small>
+      {n.reading.uyarilar.map((u, i) => <p key={i} className="warn">{u}</p>)}
+    </div>
+  )
+  return (
+    <button className="secondary small-btn" disabled={busy} onClick={async () => {
+      if (!aiReady()) { toast('Önce Ayarlar\'dan API anahtarını gir'); return }
+      setBusy(true)
+      try {
+        const r = await readPhotos(n, audit)
+        const add = readingToText(r)
+        await db.notes.update(n.id!, { reading: r, text: n.text ? n.text + '\n' + add : add })
+        if (r.uyarilar.length) speak(r.uyarilar[0])
+      } catch (e) { toast(errMsg(e)) }
+      setBusy(false)
+    }}>{busy ? 'Okunuyor…' : 'Fotoğrafı oku'}</button>
+  )
+}
+
+// ---------------- Asistan (soru-cevap) ----------------
+export function AssistantTab({ audit, toast, pending, clearPending }: { audit: Audit; toast: (m: string) => void; pending?: string; clearPending: () => void }) {
+  const msgs = useLiveQuery(() => db.chat.where({ auditId: audit.id! }).sortBy('createdAt'), [audit.id])
+  const docs = useLiveQuery(() => docsFor(audit.id!), [audit.id])
+  const [q, setQ] = useState('')
+  const [live, setLive] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [readAloud, setReadAloud] = useState(true)
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs?.length, live])
+
+  const send = async (text: string) => {
+    if (!text.trim() || busy) return
+    if (!aiReady()) { toast('Önce Ayarlar\'dan API anahtarını gir'); return }
+    setBusy(true); setQ(''); setLive('…')
+    const uid = await db.chat.add({ auditId: audit.id!, role: 'user', text: text.trim(), createdAt: Date.now() })
+    try {
+      const ans = await chatAnswer(audit, text.trim(), t => setLive(t))
+      await db.chat.add({ auditId: audit.id!, role: 'assistant', text: ans, createdAt: Date.now() })
+      if (readAloud) speak(ans.replace(/[*#_`]/g, '').slice(0, 1200))
+    } catch (e) { await db.chat.delete(uid); toast(errMsg(e)) }
+    setLive(''); setBusy(false)
+  }
+  useEffect(() => { if (pending) { clearPending(); send(pending) } }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <p className="hint">Yüklenen {docs?.length ?? 0} doküman ve saha notların üzerinden soru sor. Mikrofon düğmesiyle sesli de sorabilirsin; bu sekmedeyken söylediğin her şey soru olarak gider.</p>
+      {!aiReady() && <NeedKey />}
+      <ul className="chat">
+        {msgs?.map(m => <li key={m.id} className={m.role}><pre>{m.text}</pre>{m.role === 'assistant' && <button className="link" onClick={async () => { await copy(m.text); toast('Kopyalandı') }}>Kopyala</button>}</li>)}
+        {live && <li className="assistant"><pre>{live}</pre></li>}
+      </ul>
+      <div ref={end} />
+      <div className="composer">
+        <textarea rows={2} value={q} onChange={e => setQ(e.target.value)} placeholder="Örn: Bu yönetmeliğe göre numune sayısı nasıl belirleniyor?"
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(q) } }} />
+        <div className="row">
+          <label className="check"><input type="checkbox" checked={readAloud} onChange={e => setReadAloud(e.target.checked)} /> Cevabı sesli oku</label>
+          {!!msgs?.length && <button className="link danger" onClick={async () => { if (await confirmBox('Sohbet geçmişi silinsin mi?')) await db.chat.where({ auditId: audit.id! }).delete() }}>Temizle</button>}
+          <button className="primary" disabled={busy || !q.trim()} onClick={() => send(q)}>{busy ? 'Yanıtlanıyor…' : 'Sor'}</button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+// ---------------- Ayarlar: yapay zekâ ve doküman sicili ----------------
+export function AiSettings({ toast }: { toast: (m: string) => void }) {
+  const [key, setK] = useState(getKey())
+  const [model, setM] = useState(getModel())
+  const [masked, setMasked] = useState(getMask())
+  const usage = getUsage()
+  return (
+    <section className="form">
+      <h2>Yapay zekâ</h2>
+      <p className="hint">Claude API anahtarını console.anthropic.com adresinden alırsın. Anahtar yalnızca bu cihazda saklanır; her cihaza ayrıca girilir. Kullanım ücreti Anthropic hesabına yazılır.</p>
+      <label>Anthropic API anahtarı<input type="password" value={key} onChange={e => setK(e.target.value)} placeholder="sk-ant-…" autoComplete="off" /></label>
+      <label>Model<select value={model} onChange={e => setM(e.target.value)}>{MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+      <label className="check"><input type="checkbox" checked={masked} onChange={e => setMasked(e.target.checked)} /> Notlarda kuruluş adını ve denetim numaralarını göndermeden önce maskele</label>
+      <p className="hint">Maskeleme yalnızca yazdığın notlara uygulanır; yüklenen PDF ve Word dosyaları olduğu gibi gönderilir.</p>
+      <button className="primary wide" onClick={() => { setKey(key); setModel(model); setMask(masked); toast('Yapay zekâ ayarları kaydedildi') }}>Kaydet</button>
+      <p className="hint">Bu cihazda şimdiye kadar {usage.calls} istek, tahmini {usage.usd.toFixed(2)} ABD doları.</p>
+    </section>
+  )
+}
+
+export function Registry() {
+  return (
+    <section>
+      <h2>TÜRKAK doküman sicili</h2>
+      <p className="hint">Uygulamanın kuralları bu revizyonlara göre yazıldı (son kontrol {fmtDate(REGISTRY_CHECKED)}). TÜRKAK Asist'te revizyon değişirse kuralların güncellenmesi gerekir.</p>
+      <ul className="docs">
+        {REGISTRY.map(d => <li key={d.code}><div><strong>{d.code} · rev. {d.rev}</strong><small>{d.name}{d.date ? ` · ${fmtDate(d.date)}` : ''}</small></div></li>)}
+      </ul>
+      <a className="link" href="https://asist.turkak.org.tr/tr/QMS/QMSDocumentsList" target="_blank" rel="noreferrer">TÜRKAK Asist doküman listesini aç</a>
+    </section>
+  )
+}

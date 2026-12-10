@@ -50,6 +50,7 @@ export type Intent =
   | { kind: 'status'; durum: 'Y' | 'YD' | 'UD'; reason?: string }
   | { kind: 'finding'; tip: 'Uygunsuzluk' | 'Gözlem'; text: string }
   | { kind: 'photo' }
+  | { kind: 'ask'; text: string }
   | { kind: 'note'; text: string }
 
 const norm = (s: string) => s.toLocaleLowerCase('tr-TR').replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -70,6 +71,8 @@ export function parseIntent(raw: string): Intent {
   if (/eksik madde/.test(t)) return { kind: 'missing' }
   if (/kapanış özet/.test(t)) return { kind: 'closing' }
   if (/^(fotoğraf|foto) (çek|ekle)/.test(t)) return { kind: 'photo' }
+  const q = raw.match(/^\s*(?:soru|asistana sor|sor)[:,]?\s+(.+)$/i)
+  if (q) return { kind: 'ask', text: q[1] }
   let m = t.match(/^(?:bu not|madde|bu)\s+(.+?)\s*(?:için|maddesi|maddesine)?$/)
   if (m && /^(bu not|madde)/.test(t)) { const no = spokenClause(m[1]); if (no) return { kind: 'clause', no } }
   m = t.match(/^hayır\s+(.+)$/)

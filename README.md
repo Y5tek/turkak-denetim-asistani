@@ -15,6 +15,17 @@ Analiz dokümanı: https://claude.ai/artifact/FkfpxRYEe9edG1T2H4mGme
 - Şifreli (AES-GCM) yedek al / geri yükle
 - İnternetsiz çalışma (PWA)
 
+## Faz 2-4 özellikleri (Claude API)
+- Ayarlar: Anthropic API anahtarı (yalnızca cihazda), model seçimi, not maskeleme, kullanım tahmini
+- Fotoğraf okuma: kalibrasyon etiketi / sertifika / el yazısı; süresi geçmiş kalibrasyon ve R10-12 uyarısı
+- Uygunsuzluk yazım asistanı (F701-018 dili, sınıf önerisi ve gerekçesi)
+- Rapor dili: madde notlarını F701-020/024 değerlendirme metnine çevirme
+- Dokümanlar: kuruluş dokümanları, mevzuat, önceki raporlar (PDF, Word, fotoğraf); genel kütüphane
+- Ön inceleme: madde bazlı soru listesi, önceki rapor uyarıları, F701-034 taslağı
+- Asistan: dokümanlar ve notlar üzerinden yazılı/sesli soru-cevap
+- Ekip lideri: F701-019 taslağı
+- Yedeği Android paylaşım menüsüyle Google Drive'a kaydetme; TÜRKAK doküman sicili; Claude in Chrome için Asist aktarım paketi
+
 Veriler yalnızca cihazdaki tarayıcıda (IndexedDB) tutulur.
 
 ## Geliştirme
