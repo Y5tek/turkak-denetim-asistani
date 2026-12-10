@@ -58,7 +58,8 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
   return (
     <>
       <p className="hint">Kuruluşun TÜRKAK Asist'e yüklediği prosedür, talimat ve formları; kapsamının mevzuatını ve önceki denetim raporlarını buraya ekle. Dosyalar bu cihazda saklanır; yapay zekâ işlemlerinde olduğu gibi gönderilir.</p>
-      <div className="composer form">
+      <div className="docgrid">
+      <div className="composer form docup">
         <label>Doküman türü<select value={kind} onChange={e => setKind(e.target.value as DocKind)}>
           {(Object.keys(KIND_LABEL) as DocKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
         </select></label>
@@ -66,6 +67,22 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
         <button className="primary" disabled={!!loading} onClick={() => input.current?.click()}>{loading || 'Dosya seç (PDF, Word, fotoğraf)'}</button>
         <input ref={input} type="file" multiple hidden accept=".pdf,.docx,.txt,.md,image/*,application/pdf" onChange={onFiles} />
       </div>
+      <section className="box prepbox">
+        <h3>Ön inceleme ve soru listesi</h3>
+        <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde yalnızca 6 ve 7. maddeler.' : ''}</p>
+        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy} onClick={runPrep}>{busy ? `Hazırlanıyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : docs?.length ? 'Soru listesi ve ön inceleme oluştur' : 'Genel soru listesi oluştur (doküman yok)'}</button>}
+        {aiReady() && !docs?.length && !busy && <p className="hint">Bu denetimde henüz doküman yok: sorular standarda ve kapsamına göre genel olur. Kuruluşa özel sorular için "Dosya seç" ile prosedür ve talimatları yükle.</p>}
+        {busy && <p className="hint">Doküman sayısına göre 1-3 dakika sürebilir; sayfadan ayrılma.</p>}
+        {!!qCount && <p className="hint">{qCount} soru ve uyarı Kontrol sekmesinde.</p>}
+      </section>
+      </div>
+      {prepText?.text && <section className="box">
+        <div className="rowhead row-between"><h3>F701-034 Doküman ve Kayıt Gözden Geçirme taslağı</h3><button className="secondary" onClick={async () => { await copy(prepText.text); toast('F701-034 taslağı kopyalandı') }}>Kopyala</button></div>
+        <textarea rows={10} defaultValue={prepText.text} key={String(prepText.id) + prepText.text.length} onBlur={e => db.reports.update(prepText.id!, { text: e.target.value })} />
+        <p className="hint">T701-13: bulgular görevlendirmeden sonra en geç 1 ay içinde portal üzerinden doldurulur.</p>
+      </section>}
+      <h3 className="sub">Yüklenen dokümanlar</h3>
+      {!docs?.length && <p className="muted">Henüz doküman yok.</p>}
       {(Object.keys(KIND_LABEL) as DocKind[]).map(k => {
         const list = (docs ?? []).filter(d => d.kind === k)
         if (!list.length) return null
@@ -84,19 +101,6 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
         )
       })}
       {!!docs?.length && <p className="hint">Toplam yaklaşık {Math.round(tokens / 1000)} bin token. {tokens > 800000 ? 'Bu, yapay zekânın tek seferde okuyabileceği sınıra yakın; gereksiz dokümanları çıkar.' : ''}</p>}
-      <section className="box">
-        <h3>Ön inceleme ve soru listesi</h3>
-        <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde yalnızca 6 ve 7. maddeler.' : ''}</p>
-        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy} onClick={runPrep}>{busy ? `Hazırlanıyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : docs?.length ? 'Soru listesi ve ön inceleme oluştur' : 'Genel soru listesi oluştur (doküman yok)'}</button>}
-        {aiReady() && !docs?.length && !busy && <p className="hint">Bu denetimde henüz doküman yok: sorular standarda ve kapsamına göre genel olur. Kuruluşa özel sorular için yukarıdan prosedür ve talimatları yükle.</p>}
-        {busy && <p className="hint">Doküman sayısına göre 1-3 dakika sürebilir; sayfadan ayrılma.</p>}
-        {!!qCount && <p className="hint">{qCount} soru ve uyarı Kontrol sekmesinde.</p>}
-      </section>
-      {prepText?.text && <section className="box">
-        <div className="rowhead row-between"><h3>F701-034 Doküman ve Kayıt Gözden Geçirme taslağı</h3><button className="secondary" onClick={async () => { await copy(prepText.text); toast('F701-034 taslağı kopyalandı') }}>Kopyala</button></div>
-        <textarea rows={10} defaultValue={prepText.text} key={String(prepText.id) + prepText.text.length} onBlur={e => db.reports.update(prepText.id!, { text: e.target.value })} />
-        <p className="hint">T701-13: bulgular görevlendirmeden sonra en geç 1 ay içinde portal üzerinden doldurulur.</p>
-      </section>}
     </>
   )
 }
