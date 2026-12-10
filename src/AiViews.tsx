@@ -163,6 +163,29 @@ export function PhotoRead({ n, audit, toast }: { n: Note; audit: Audit; toast: (
   )
 }
 
+// Basit markdown: kalın, italik, başlık, madde ve numaralı listeler (HTML kaçışlı)
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const inline = (t: string) => esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>').replace(/`([^`]+)`/g, '<code>$1</code>')
+function mdToHtml(src: string) {
+  const out: string[] = []
+  let list: 'ul' | 'ol' | null = null
+  const close = () => { if (list) { out.push(`</${list}>`); list = null } }
+  for (const raw of src.split('\n')) {
+    const line = raw.trimEnd()
+    let m
+    if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul' } out.push(`<li>${inline(m[1])}</li>`) }
+    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol' } out.push(`<li>${inline(m[1])}</li>`) }
+    else if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); out.push(`<h4>${inline(m[1])}</h4>`) }
+    else if (!line.trim()) { close() }
+    else { close(); out.push(`<p>${inline(line)}</p>`) }
+  }
+  close()
+  return out.join('')
+}
+function Md({ text }: { text: string }) {
+  return <div className="md" dangerouslySetInnerHTML={{ __html: mdToHtml(text) }} />
+}
+
 // ---------------- Asistan (soru-cevap) ----------------
 export function AssistantTab({ audit, toast, pending, clearPending }: { audit: Audit; toast: (m: string) => void; pending?: string; clearPending: () => void }) {
   const msgs = useLiveQuery(() => db.chat.where({ auditId: audit.id! }).sortBy('createdAt'), [audit.id])
@@ -194,8 +217,8 @@ export function AssistantTab({ audit, toast, pending, clearPending }: { audit: A
       <p className="hint">Yüklenen {docs?.length ?? 0} doküman ve saha notların üzerinden soru sor. Mikrofon düğmesiyle sesli de sorabilirsin; bu sekmedeyken söylediğin her şey soru olarak gider.</p>
       {!aiReady() && <NeedKey />}
       <ul className="chat">
-        {msgs?.map(m => <li key={m.id} className={m.role}><pre>{m.text}</pre>{m.role === 'assistant' && <button className="link" onClick={async () => { await copy(m.text); toast('Kopyalandı') }}>Kopyala</button>}</li>)}
-        {live && <li className="assistant"><pre>{live}</pre></li>}
+        {msgs?.map(m => <li key={m.id} className={m.role}>{m.role === 'assistant' ? <Md text={m.text} /> : <pre>{m.text}</pre>}{m.role === 'assistant' && <button className="link" onClick={async () => { await copy(m.text); toast('Kopyalandı') }}>Kopyala</button>}</li>)}
+        {live && <li className="assistant"><Md text={live} /></li>}
       </ul>
       <div ref={end} />
       <div className="composer">
