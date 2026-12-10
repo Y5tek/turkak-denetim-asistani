@@ -103,6 +103,7 @@ export interface Question {
   clause: string
   text: string
   dayanak?: string
+  beklenen?: string
   asked: boolean
   createdAt: number
 }

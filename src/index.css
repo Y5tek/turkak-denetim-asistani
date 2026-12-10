@@ -229,3 +229,5 @@ h3.sub { font-size: 15px; margin: 16px 0 6px; color: var(--muted) }
 .qgroup .qs { margin-left: 0 }
 .clauselist .presets { flex-wrap: wrap; gap: 2px 4px; margin-top: 6px }
 .clauselist .presets .link { min-height: 32px; padding: 4px 6px }
+.qtext .exp { margin: 4px 0 2px; font-size: 13.5px; background: light-dark(#eef6f1, #15241c); border-left: 3px solid var(--ok); padding: 4px 8px; border-radius: 4px }
+.qtext .exp b { color: var(--ok) }

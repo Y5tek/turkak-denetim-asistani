@@ -190,7 +190,7 @@ export function QuestionsTab({ audit, toast, goDocs }: { audit: Audit; toast: (m
           {!!live.length && <section className="box">
             <h3>Gelen sorular <span className="muted">({live.filter(i => i.kind === 'soru').length} soru, {live.filter(i => i.kind === 'uyarı').length} uyarı)</span></h3>
             <ul className="qs">{live.map((i, k) => (
-              <li key={k} className={i.kind === 'uyarı' ? 'warnq' : ''}><div className="qtext"><span><strong>{i.madde}</strong> · {i.kind === 'uyarı' ? '⚠ ' : ''}{i.text}</span>{i.dayanak && <small>{i.dayanak}</small>}</div></li>
+              <li key={k} className={i.kind === 'uyarı' ? 'warnq' : ''}><div className="qtext"><span><strong>{i.madde}</strong> · {i.kind === 'uyarı' ? '⚠ ' : ''}{i.text}</span>{i.beklenen && <p className="exp"><b>Beklenen:</b> {i.beklenen}</p>}{i.dayanak && <small>{i.dayanak}</small>}</div></li>
             ))}</ul>
           </section>}
 
@@ -202,7 +202,7 @@ export function QuestionsTab({ audit, toast, goDocs }: { audit: Audit; toast: (m
 
           <div className="row-between"><h3 className="sub">Kayıtlı sorular ({(qs ?? []).filter(q => q.kind === 'soru').length} soru{(qs ?? []).some(q => q.kind === 'uyarı') ? `, ${(qs ?? []).filter(q => q.kind === 'uyarı').length} uyarı` : ''})</h3>
             {!!qCount && <span className="row">
-              <button className="link" onClick={async () => { await copy(grouped.map(g => `${g.c.no} ${g.c.title}\n` + g.items.map(q => `${q.kind === 'uyarı' ? '⚠ ' : '- '}${q.text}${q.dayanak ? ` [${q.dayanak}]` : ''}`).join('\n')).join('\n\n')); toast('Soru listesi kopyalandı') }}>Tümünü kopyala</button>
+              <button className="link" onClick={async () => { await copy(grouped.map(g => `${g.c.no} ${g.c.title}\n` + g.items.map(q => `${q.kind === 'uyarı' ? '⚠ ' : '- '}${q.text}${q.dayanak ? ` [${q.dayanak}]` : ''}${q.beklenen ? `\n  Beklenen: ${q.beklenen}` : ''}`).join('\n')).join('\n\n')); toast('Soru listesi kopyalandı') }}>Tümünü kopyala</button>
               <button className="link danger" onClick={async () => { if (await confirmBox('Bu denetimin tüm soru ve uyarıları silinsin mi?')) await db.questions.where({ auditId: audit.id! }).delete() }}>Tümünü sil</button>
             </span>}
           </div>
@@ -229,6 +229,7 @@ export function ClauseQuestions({ audit, clause }: { audit: Audit; clause: strin
         <li key={q.id} className={q.kind === 'uyarı' ? 'warnq' : q.asked ? 'asked' : ''}>
           <div className="qtext">
             <span>{q.kind === 'uyarı' ? '⚠ ' : ''}{q.text}</span>
+            {q.beklenen && <p className="exp"><b>Beklenen:</b> {q.beklenen}</p>}
             {q.dayanak && <small>{q.dayanak}</small>}
           </div>
           {q.kind === 'soru' && <div className="row">

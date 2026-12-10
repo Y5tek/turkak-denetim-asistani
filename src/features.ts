@@ -85,12 +85,12 @@ Kurallar: Yalnızca notlardaki bilgiyi kullan, ekleme yapma. İncelenen doküman
 
 // --- Faz 3: ön inceleme, soru listesi, uyarılar, F701-034 -----------------------
 export interface Prep {
-  sorular: { madde: string; soru: string; dayanak?: string }[]
+  sorular: { madde: string; soru: string; dayanak?: string; beklenen?: string }[]
   uyarilar: { madde: string; metin: string; kaynak?: string }[]
   f701_034: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sonuc', string>
 }
 export interface PrepOpts { clauses: string[]; perClause: number; topics: string; with034: boolean }
-export interface PrepItem { kind: 'soru' | 'uyarı'; madde: string; text: string; dayanak?: string }
+export interface PrepItem { kind: 'soru' | 'uyarı'; madde: string; text: string; dayanak?: string; beklenen?: string }
 export interface PrepProgress { sorular: number; uyarilar: number; f034: boolean; items: PrepItem[] }
 // Akış (stream) ile JSON satırları: her satır tek bir soru, uyarı veya F701-034 kaydı.
 // Bağlantı yarıda kesilse bile tamamlanan satırlar korunur.
@@ -108,7 +108,8 @@ Görev: Bu denetime hazırlık yap.
 3) ${opts.with034 ? 'F701-034 Doküman ve Kayıt Gözden Geçirme Formu taslağı: A akreditasyon standardı ile ilgili bulgular, B TÜRKAK/EA/ILAC/IAF dokümanları ile ilgili bulgular, C talep edilen kapsam ve kayıtları, D onaylanma amaçlı akreditasyon, E dahili kalibrasyon, F belgelendirme programı (ilgisizse "Uygulanabilir değil"); sonuc: "Denetime gitmeye engel bir durum tespit edilmemiştir." veya "Dokümantasyon önemli uygunsuzluklar içermektedir; giderildikten sonra denetime gidilebilir."' : 'F701-034 yazma.'}
 
 ÇIKTI BİÇİMİ (zorunlu): Başka hiçbir metin yazma. Her satıra tek bir JSON nesnesi yaz (JSON Lines), satırları virgülle veya köşeli parantezle birleştirme:
-{"t":"soru","madde":"x.y","soru":"...","dayanak":"doküman adı, madde/sayfa"}
+{"t":"soru","madde":"x.y","soru":"...","beklenen":"...","dayanak":"doküman adı, madde/sayfa"}
+"beklenen": denetçinin sahada görmeyi beklediği uygun cevap ve kanıt; 1-3 kısa cümle. Hangi kayıt/form/doküman görülmeli, içinde ne bulunmalı (ör. tarih, imza, onay, kalibrasyon sertifikası no, kabul kriteri, sonuç), standardın veya kuruluş dokümanının hangi şartı bunu istiyor. Kuruluşun kendi dokümanında belirli bir değer, periyot, sorumlu veya form numarası varsa onu yaz. Kuruluşa çözüm önerisi değil, denetçi için karşılaştırma ölçütüdür.
 {"t":"uyari","madde":"x.y","metin":"...","kaynak":"..."}
 ${opts.with034 ? '{"t":"f034","A":"...","B":"...","C":"...","D":"...","E":"...","F":"...","sonuc":"..."}' : ''}
 Önce bütün soruları madde sırasıyla, sonra uyarıları${opts.with034 ? ', en son F701-034 satırını' : ''} yaz.` })
@@ -127,18 +128,18 @@ ${opts.with034 ? '{"t":"f034","A":"...","B":"...","C":"...","D":"...","E":"...",
       if (!l.startsWith('{')) continue
       try {
         const o = JSON.parse(l)
-        if (o.t === 'soru' && o.soru) { const m = fix(o.madde); if (keep.has(m)) out.sorular.push({ madde: m, soru: o.soru, dayanak: o.dayanak }) }
+        if (o.t === 'soru' && o.soru) { const m = fix(o.madde); if (keep.has(m)) out.sorular.push({ madde: m, soru: o.soru, dayanak: o.dayanak, beklenen: o.beklenen }) }
         else if (o.t === 'uyari' && o.metin) { const m = fix(o.madde); if (keep.has(m)) out.uyarilar.push({ madde: m, metin: o.metin, kaynak: o.kaynak }) }
         else if (o.t === 'f034') out.f701_034 = o
       } catch { /* yarım satır */ }
     }
     onProgress?.({ sorular: out.sorular.length, uyarilar: out.uyarilar.length, f034: !!out.f701_034, items: [
-      ...out.sorular.map(q => ({ kind: 'soru' as const, madde: q.madde, text: q.soru, dayanak: q.dayanak })),
+      ...out.sorular.map(q => ({ kind: 'soru' as const, madde: q.madde, text: q.soru, dayanak: q.dayanak, beklenen: q.beklenen })),
       ...out.uyarilar.map(u => ({ kind: 'uyarı' as const, madde: u.madde, text: u.metin, dayanak: u.kaynak })),
     ] })
   }
   try {
-    const full = await askStream({ system: SYSTEM_BASE, blocks, maxTokens: Math.min(64000, 4000 + allowed.length * (n * 400 + 700) + (opts.with034 ? 3000 : 0)) }, t => take(t, false))
+    const full = await askStream({ system: SYSTEM_BASE, blocks, maxTokens: Math.min(64000, 4000 + allowed.length * (n * 600 + 700) + (opts.with034 ? 3000 : 0)) }, t => take(t, false))
     take(full, true)
   } catch (e) {
     if (out.sorular.length || out.uyarilar.length) return { ...out, partial: e instanceof Error ? e.message : String(e) }
@@ -156,7 +157,7 @@ export async function savePrep(audit: Audit, p: Prep, opts: PrepOpts) {
     const now = Date.now()
     await db.questions.bulkAdd([
       ...p.uyarilar.map((u, i) => ({ auditId: audit.id!, kind: 'uyarı' as const, clause: u.madde, text: u.metin, dayanak: u.kaynak, asked: false, createdAt: now + i })),
-      ...p.sorular.map((s, i) => ({ auditId: audit.id!, kind: 'soru' as const, clause: s.madde, text: s.soru, dayanak: s.dayanak, asked: false, createdAt: now + 1000 + i })),
+      ...p.sorular.map((s, i) => ({ auditId: audit.id!, kind: 'soru' as const, clause: s.madde, text: s.soru, dayanak: s.dayanak, beklenen: s.beklenen, asked: false, createdAt: now + 1000 + i })),
     ])
     if (!p.f701_034) return
     const f = p.f701_034
