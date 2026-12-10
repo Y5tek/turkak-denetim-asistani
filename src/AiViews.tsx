@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Audit, type DocKind, type Note } from './db'
-import { aiReady, getKey, setKey, getModel, setModel, getMask, setMask, getUsage, MODELS } from './ai'
+import { aiReady, getKey, setKey, getModel, setModel, getMask, setMask, getUsage, MODELS, cleanKey, keyLooksValid } from './ai'
 import { addDoc, approxTokens, KIND_LABEL } from './library'
 import { docsFor } from './library'
 import { generatePrep, savePrep, chatAnswer, readPhotos, readingToText } from './features'
@@ -224,7 +224,12 @@ export function AiSettings({ toast }: { toast: (m: string) => void }) {
       <label>Model<select value={model} onChange={e => setM(e.target.value)}>{MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
       <label className="check"><input type="checkbox" checked={masked} onChange={e => setMasked(e.target.checked)} /> Notlarda kuruluş adını ve denetim numaralarını göndermeden önce maskele</label>
       <p className="hint">Maskeleme yalnızca yazdığın notlara uygulanır; yüklenen PDF ve Word dosyaları olduğu gibi gönderilir.</p>
-      <button className="primary wide" onClick={() => { setKey(key); setModel(model); setMask(masked); toast('Yapay zekâ ayarları kaydedildi') }}>Kaydet</button>
+      <button className="primary wide" onClick={() => {
+        const k = cleanKey(key)
+        if (k && !keyLooksValid(k)) { toast('Yapıştırılan metin bir API anahtarı değil. Anahtar "sk-ant-" ile başlar ve 100 karakterden uzundur.'); return }
+        setKey(k); setK(k); setModel(model); setMask(masked); toast(k ? 'Yapay zekâ ayarları kaydedildi' : 'Anahtar silindi')
+      }}>Kaydet</button>
+      {key && !keyLooksValid(cleanKey(key)) && <p className="warn">Bu bir API anahtarına benzemiyor: "sk-ant-" ile başlamalı.</p>}
       <p className="hint">Bu cihazda şimdiye kadar {usage.calls} istek, tahmini {usage.usd.toFixed(2)} ABD doları.</p>
     </section>
   )

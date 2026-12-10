@@ -14,7 +14,9 @@ const ls = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* yok */ } },
 }
 export const getKey = () => ls.get('ai.key')
-export const setKey = (k: string) => ls.set('ai.key', k.trim())
+export const cleanKey = (k: string) => k.replace(/\s+/g, '').replace(/[^\x21-\x7e]/g, '')
+export const keyLooksValid = (k: string) => /^sk-ant-[\x21-\x7e]{20,}$/.test(k)
+export const setKey = (k: string) => ls.set('ai.key', cleanKey(k))
 export const getModel = () => ls.get('ai.model') || MODELS[0].id
 export const setModel = (m: string) => ls.set('ai.model', m)
 export const getMask = () => ls.get('ai.mask') !== '0'
@@ -41,6 +43,7 @@ export class AiError extends Error {}
 function headers() {
   const key = getKey()
   if (!key) throw new AiError('Yapay zekâ için önce Ayarlar\'dan Anthropic API anahtarını gir.')
+  if (!keyLooksValid(key)) throw new AiError('Ayarlar\'daki API anahtarı geçerli görünmüyor ("sk-ant-" ile başlamalı). Anahtarı yeniden yapıştır.')
   return {
     'content-type': 'application/json',
     'x-api-key': key,
