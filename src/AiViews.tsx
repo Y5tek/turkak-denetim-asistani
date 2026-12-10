@@ -51,7 +51,7 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
   const runPrep = async () => {
     if (qCount && !(await confirmBox('Mevcut soru listesi ve uyarılar yenileriyle değiştirilecek. Devam edilsin mi?'))) return
     setBusy(true)
-    try { await savePrep(audit, await generatePrep(audit, docs)); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
+    try { await savePrep(audit, await generatePrep(audit, docs ?? [])); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
     setBusy(false)
   }
 
