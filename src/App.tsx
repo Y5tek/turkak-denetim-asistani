@@ -10,10 +10,10 @@ import {
 import { copy, confirmBox, errMsg } from './ui'
 import { aiReady } from './ai'
 import { draftFinding, polishClause, draftResultReport, setReport } from './features'
-import { DocsTab, AssistantTab, ClauseQuestions, WarningsBanner, PhotoRead, AiSettings, Registry, NeedKey } from './AiViews'
+import { DocsTab, QuestionsTab, AssistantTab, ClauseQuestions, WarningsBanner, PhotoRead, AiSettings, Registry, NeedKey } from './AiViews'
 
 type View = { name: 'list' } | { name: 'new' } | { name: 'settings' } | { name: 'audit'; id: number }
-type Tab = 'notlar' | 'kontrol' | 'formlar' | 'bulgular' | 'rapor' | 'dokumanlar' | 'asistan' | 'sureler'
+type Tab = 'notlar' | 'kontrol' | 'formlar' | 'bulgular' | 'rapor' | 'dokumanlar' | 'sorular' | 'asistan' | 'sureler'
 
 function useToast() {
   const [msg, setMsg] = useState('')
@@ -212,7 +212,7 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
         <button className="ghost" onClick={() => setEditing(true)}>Bilgiler</button>
       </header>
       <nav className="tabs">
-        {([['notlar', 'Notlar'], ['kontrol', 'Kontrol'], ['formlar', 'Formlar'], ['bulgular', 'Bulgular'], ['rapor', 'Rapor'], ['dokumanlar', 'Dokümanlar'], ['asistan', 'Asistan'], ['sureler', 'Süreler']] as [Tab, string][]).map(([k, l]) =>
+        {([['notlar', 'Notlar'], ['kontrol', 'Kontrol'], ['formlar', 'Formlar'], ['bulgular', 'Bulgular'], ['rapor', 'Rapor'], ['dokumanlar', 'Dokümanlar'], ['sorular', 'Sorular'], ['asistan', 'Asistan'], ['sureler', 'Süreler']] as [Tab, string][]).map(([k, l]) =>
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </nav>
       </div>
@@ -222,7 +222,8 @@ function AuditView({ id, go, toast }: { id: number; go: (v: View) => void; toast
         {tab === 'formlar' && <FormsTab audit={audit} toast={toast} />}
         {tab === 'bulgular' && <FindingsTab audit={audit} toast={toast} />}
         {tab === 'rapor' && <ReportTab audit={audit} toast={toast} />}
-        {tab === 'dokumanlar' && <DocsTab audit={audit} toast={toast} />}
+        {tab === 'dokumanlar' && <DocsTab audit={audit} toast={toast} goQuestions={() => setTab('sorular')} />}
+        {tab === 'sorular' && <QuestionsTab audit={audit} toast={toast} goDocs={() => setTab('dokumanlar')} />}
         {tab === 'asistan' && <AssistantTab audit={audit} toast={toast} pending={pendingQ} clearPending={() => setPendingQ(undefined)} />}
         {tab === 'sureler' && <DeadlinesTab audit={audit} />}
         <div className="danger-zone">

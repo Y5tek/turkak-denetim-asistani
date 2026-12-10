@@ -202,3 +202,12 @@ h3.sub { font-size: 15px; margin: 16px 0 6px; color: var(--muted) }
 .chips { display: flex; flex-wrap: wrap; gap: 6px }
 .chipbtn { border: 1px solid var(--line); background: var(--paper); border-radius: 99px; padding: 6px 12px; font-size: 13px; min-height: 36px; text-align: left }
 .chipbtn.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand) }
+
+.pick { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 2px }
+.pick label.check { align-items: flex-start; margin: 4px 0 }
+.pick small { display: block; color: var(--muted); font-size: 12.5px }
+.genbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; position: sticky; top: 120px; z-index: 3 }
+.okmsg { background: light-dark(#e8f5ee, #16271f); border-left: 4px solid var(--ok); padding: 8px 10px; border-radius: 6px; font-size: 14px }
+.qgroup { margin: 12px 0 }
+.qgroup h4 { margin: 0 0 4px; font-size: 15px }
+.qgroup .qs { margin-left: 0 }
