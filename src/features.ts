@@ -89,29 +89,34 @@ export interface Prep {
   uyarilar: { madde: string; metin: string; kaynak?: string }[]
   f701_034: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'sonuc', string>
 }
-export async function generatePrep(audit: Audit, docs: LibDoc[]): Promise<Prep> {
+export interface PrepOpts { clauses: string[]; perClause: number; topics: string; with034: boolean }
+export async function generatePrep(audit: Audit, docs: LibDoc[], opts: PrepOpts): Promise<Prep> {
   const blocks = await docBlocks(docs)
   const noDocs = !docs.length
-  const allowed = clausesFor(audit.std).filter(c => !techOnly(audit) || /^[67]\./.test(c.no)).map(c => c.no)
+  const allowed = opts.clauses.length ? opts.clauses : clausesFor(audit.std).map(c => c.no)
+  const n = Math.max(1, Math.min(10, Math.round(opts.perClause) || 3))
   blocks.push({ type: 'text', text: `${auditContext(audit)}
 ${noDocs ? 'Bu denetim için doküman yüklenmedi. Soruları standardın şartlarına, TÜRKAK rehberlerine (R20-43, R50-01, R10-12, R20-02) ve bana atanan kapsama göre genel olarak üret; dayanak olarak standart maddesini veya TÜRKAK dokümanını ver. Uyarılar boş olabilir. F701-034 alanlarına "Kuruluş dokümanları uygulamaya yüklenmediği için değerlendirilmedi." yaz.' : "Ekteki dokümanlar: kuruluşun TÜRKAK Asist'e yüklediği prosedür/talimat/formlar, ilgili mevzuat ve varsa önceki denetim raporları."}
 Görev: Bu denetime hazırlık yap.
-1) Sorular: ${allowed.join(', ')} maddeleri için, kuruluşun KENDİ dokümanlarına atıf yapan, sahada sorulacak somut denetim soruları üret (madde başına 2-5; önemli/riskli maddelerde daha fazla). Her soru doğrulanabilir bir kayıt veya uygulama istesin ("…kaydını gösterin", "…nasıl yapılıyor, gösterin"). Dokümanlar arasındaki çelişkileri, standarda/mevzuata göre eksik görünen yerleri ve kapsamdaki metotları hedefle. ${techOnly(audit) ? 'Rolüm teknik uzman: yalnızca teknik maddeler ve bana atanan kapsam.' : ''}
+1) Sorular: ${allowed.join(', ')} maddeleri için, kuruluşun KENDİ dokümanlarına atıf yapan, sahada sorulacak somut denetim soruları üret: HER madde için tam ${n} soru, ne eksik ne fazla.${opts.topics.trim() ? ' Soruları özellikle şu konulara odakla: ' + opts.topics.trim() + '.' : ''} Yalnızca listelenen maddeler için soru üret. Her soru doğrulanabilir bir kayıt veya uygulama istesin ("…kaydını gösterin", "…nasıl yapılıyor, gösterin"). Dokümanlar arasındaki çelişkileri, standarda/mevzuata göre eksik görünen yerleri ve kapsamdaki metotları hedefle. ${techOnly(audit) ? 'Rolüm teknik uzman: bana atanan kapsama odaklan.' : ''}
 2) Uyarılar: Önceki denetim raporlarındaki uygunsuzluklar, gözlemler ve "sonraki denetimde üzerinde durulacak konular" için, bu denetimde kontrol edilmesi gerekenleri yaz (düzeltici faaliyet etkin mi?). Doküman incelemesinde gördüğün kritik eksikleri de uyarı olarak ekle.
 3) F701-034 Doküman ve Kayıt Gözden Geçirme Formu taslağı: A akreditasyon standardı ile ilgili bulgular, B TÜRKAK/EA/ILAC/IAF dokümanları ile ilgili bulgular, C talep edilen kapsam ve kayıtları, D onaylanma amaçlı akreditasyon (yoksa "Uygulanabilir değil"), E dahili kalibrasyon (yoksa "Uygulanabilir değil"), F belgelendirme programı (yoksa "Uygulanabilir değil"); sonuc: "Denetime gitmeye engel bir durum tespit edilmemiştir." veya "Dokümantasyon önemli uygunsuzluklar içermektedir; giderildikten sonra denetime gidilebilir."
 Her soru ve uyarıda dayanak olarak doküman adı ve madde/sayfa ver. Yalnızca şu JSON'u döndür:
 {"sorular":[{"madde":"x.y","soru":"...","dayanak":"..."}],"uyarilar":[{"madde":"x.y","metin":"...","kaynak":"..."}],"f701_034":{"A":"...","B":"...","C":"...","D":"...","E":"...","F":"...","sonuc":"..."}}` })
-  const r = parseJson<Prep>(await ask({ system: SYSTEM_BASE, blocks, maxTokens: 24000 }))
+  const r = parseJson<Prep>(await ask({ system: SYSTEM_BASE, blocks, maxTokens: Math.min(48000, 6000 + allowed.length * n * 220) }))
+  const keep = new Set(allowed)
   const valid = new Set(clausesFor(audit.std).map(c => c.no))
   const fix = (m: string) => { const s = String(m ?? '').trim(); if (valid.has(s)) return s; const p = s.split('.').slice(0, 2).join('.'); return valid.has(p) ? p : s }
-  r.sorular = (r.sorular ?? []).map(s => ({ ...s, madde: fix(s.madde) }))
-  r.uyarilar = (r.uyarilar ?? []).map(s => ({ ...s, madde: fix(s.madde) }))
+  r.sorular = (r.sorular ?? []).map(s => ({ ...s, madde: fix(s.madde) })).filter(s => keep.has(s.madde))
+  r.uyarilar = (r.uyarilar ?? []).map(s => ({ ...s, madde: fix(s.madde) })).filter(s => keep.has(s.madde))
   return r
 }
 
-export async function savePrep(audit: Audit, p: Prep) {
+export async function savePrep(audit: Audit, p: Prep, opts: PrepOpts) {
   await db.transaction('rw', [db.questions, db.reports], async () => {
-    await db.questions.where({ auditId: audit.id! }).delete()
+    // Yalnızca seçilen maddelerin soru ve uyarıları yenilenir; diğerleri korunur
+    const sel = new Set(opts.clauses)
+    await db.questions.where({ auditId: audit.id! }).filter(q => !sel.size || sel.has(q.clause)).delete()
     const now = Date.now()
     await db.questions.bulkAdd([
       ...p.uyarilar.map((u, i) => ({ auditId: audit.id!, kind: 'uyarı' as const, clause: u.madde, text: u.metin, dayanak: u.kaynak, asked: false, createdAt: now + i })),
@@ -119,7 +124,7 @@ export async function savePrep(audit: Audit, p: Prep) {
     ])
     const f = p.f701_034 ?? {}
     const txt = `A. Akreditasyon standardı ile ilişkili bulgular:\n${f.A ?? ''}\n\nB. TÜRKAK, EA, ILAC, IAF dokümanları ile ilişkili bulgular:\n${f.B ?? ''}\n\nC. Talep edilen akreditasyon kapsamı ve kayıtlar:\n${f.C ?? ''}\n\nD. Onaylanma amaçlı akreditasyon:\n${f.D ?? ''}\n\nE. Dahili kalibrasyon:\n${f.E ?? ''}\n\nF. Belgelendirme programı:\n${f.F ?? ''}\n\nDeğerlendirme: ${f.sonuc ?? ''}`
-    await setReport(audit.id!, 'f701-034', txt)
+    if (opts.with034) await setReport(audit.id!, 'f701-034', txt)
   })
 }
 

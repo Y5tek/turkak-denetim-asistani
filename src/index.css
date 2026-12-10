@@ -194,4 +194,11 @@ h3.sub { font-size: 15px; margin: 16px 0 6px; color: var(--muted) }
 
 .docgrid { display: grid; gap: 12px; margin: 8px 0 12px }
 .docgrid .box { margin-top: 0 }
-@media (min-width: 900px) { .docgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch } }
+@media (min-width: 900px) { .docgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start } }
+
+.prepopts { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; font-size: 14px }
+.prepopts input[type=range] { padding: 0; accent-color: var(--brand) }
+.presets { justify-content: flex-start; margin: 0 }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chipbtn { border: 1px solid var(--line); background: var(--paper); border-radius: 99px; padding: 6px 12px; font-size: 13px; min-height: 36px; text-align: left }
+.chipbtn.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand) }

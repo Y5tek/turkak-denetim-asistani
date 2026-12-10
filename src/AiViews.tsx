@@ -5,7 +5,7 @@ import { aiReady, getKey, setKey, getModel, setModel, getMask, setMask, getUsage
 import { addDoc, approxTokens, KIND_LABEL } from './library'
 import { docsFor } from './library'
 import { generatePrep, savePrep, chatAnswer, readPhotos, readingToText } from './features'
-import { REGISTRY, REGISTRY_CHECKED } from './data'
+import { REGISTRY, REGISTRY_CHECKED, clausesFor } from './data'
 import { speak, stopSpeaking } from './speech'
 import { fmtDate } from './outputs'
 import { copy, confirmBox, errMsg } from './ui'
@@ -48,10 +48,19 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
     setLoading('')
     if (files.length) toast(`${files.length} dosya eklendi`)
   }
+  const allClauses = clausesFor(audit.std)
+  const [sel, setSel] = useState<string[]>(() => allClauses.filter(c => audit.rol !== 'Teknik uzman' || /^[67]\./.test(c.no)).map(c => c.no))
+  const [perClause, setPerClause] = useState(3)
+  const [topics, setTopics] = useState('')
+  const [with034, setWith034] = useState(true)
+  const [showOpts, setShowOpts] = useState(false)
+  const toggle = (no: string) => setSel(s => s.includes(no) ? s.filter(x => x !== no) : [...s, no])
+  const preset = (re: RegExp | null) => setSel(re ? allClauses.filter(c => re.test(c.no)).map(c => c.no) : [])
   const runPrep = async () => {
-    if (qCount && !(await confirmBox('Mevcut soru listesi ve uyarılar yenileriyle değiştirilecek. Devam edilsin mi?'))) return
+    if (!sel.length) { toast('En az bir madde seç'); return }
+    if (qCount && !(await confirmBox(`Seçilen ${sel.length} maddenin mevcut soruları ve uyarıları yenileriyle değiştirilecek; diğer maddelerinkiler korunur. Devam edilsin mi?`))) return
     setBusy(true)
-    try { await savePrep(audit, await generatePrep(audit, docs ?? [])); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
+    try { await savePrep(audit, await generatePrep(audit, docs ?? [], { clauses: sel, perClause, topics, with034 }), { clauses: sel, perClause, topics, with034 }); toast('Soru listesi ve uyarılar Kontrol sekmesine eklendi') } catch (err) { toast(errMsg(err)) }
     setBusy(false)
   }
 
@@ -69,8 +78,28 @@ export function DocsTab({ audit, toast }: { audit: Audit; toast: (m: string) => 
       </div>
       <section className="box prepbox">
         <h3>Ön inceleme ve soru listesi</h3>
-        <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde yalnızca 6 ve 7. maddeler.' : ''}</p>
-        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy} onClick={runPrep}>{busy ? `Hazırlanıyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : docs?.length ? 'Soru listesi ve ön inceleme oluştur' : 'Genel soru listesi oluştur (doküman yok)'}</button>}
+        <p className="hint">Yapay zekâ dokümanları {audit.std} maddeleriyle karşılaştırır; madde madde, kuruluşun kendi dokümanına atıflı sorular ve önceki raporlardan uyarılar üretir. Sonuçlar Kontrol sekmesindeki maddelere eklenir.{audit.rol === 'Teknik uzman' ? ' Teknik uzman rolünde varsayılan olarak 6 ve 7. maddeler seçilir.' : ''}</p>
+        {aiReady() && <div className="prepopts">
+          <div className="row-between">
+            <span><strong>{sel.length}</strong> madde · madde başına <strong>{perClause}</strong> soru · yaklaşık {sel.length * perClause} soru</span>
+            <button className="link" onClick={() => setShowOpts(!showOpts)}>{showOpts ? 'Seçenekleri gizle' : 'Konu ve soru sayısı seç'}</button>
+          </div>
+          {showOpts && <>
+            <label>Madde başına soru sayısı: {perClause}<input type="range" min={1} max={10} value={perClause} onChange={e => setPerClause(Number(e.target.value))} /></label>
+            <div className="row presets">
+              <button className="link" onClick={() => preset(/./)}>Tümü</button>
+              <button className="link" onClick={() => preset(/^[67]\./)}>Teknik (6-7)</button>
+              <button className="link" onClick={() => preset(/^(4|5|8)/)}>Yönetim (4, 5, 8)</button>
+              <button className="link" onClick={() => preset(null)}>Hiçbiri</button>
+            </div>
+            <div className="chips">
+              {allClauses.map(c => <button key={c.no} className={'chipbtn' + (sel.includes(c.no) ? ' on' : '')} onClick={() => toggle(c.no)} title={c.title}>{c.no} {c.title}</button>)}
+            </div>
+            <label>Odaklanılacak konular (isteğe bağlı)<input value={topics} onChange={e => setTopics(e.target.value)} placeholder="Örn: ölçüm belirsizliği, numune alma, TMM kalite planı" /></label>
+            <label className="check"><input type="checkbox" checked={with034} onChange={e => setWith034(e.target.checked)} /> F701-034 taslağını da yaz</label>
+          </>}
+        </div>}
+        {!aiReady() ? <NeedKey /> : <button className="primary wide" disabled={busy || !sel.length} onClick={runPrep}>{busy ? `Hazırlanıyor… ${secs} sn` : qCount ? 'Soru listesini yeniden oluştur' : docs?.length ? 'Soru listesi ve ön inceleme oluştur' : 'Genel soru listesi oluştur (doküman yok)'}</button>}
         {aiReady() && !docs?.length && !busy && <p className="hint">Bu denetimde henüz doküman yok: sorular standarda ve kapsamına göre genel olur. Kuruluşa özel sorular için "Dosya seç" ile prosedür ve talimatları yükle.</p>}
         {busy && <p className="hint">Doküman sayısına göre 1-3 dakika sürebilir; sayfadan ayrılma.</p>}
         {!!qCount && <p className="hint">{qCount} soru ve uyarı Kontrol sekmesinde.</p>}
