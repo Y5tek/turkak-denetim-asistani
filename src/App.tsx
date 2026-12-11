@@ -347,6 +347,8 @@ function ChecklistTab({ audit }: { audit: Audit }) {
   const notes = useLiveQuery(() => db.notes.where({ auditId: audit.id! }).toArray(), [audit.id])
   const marks = useLiveQuery(() => db.marks.where({ auditId: audit.id! }).toArray(), [audit.id])
   const [onlyTech, setOnlyTech] = useState(audit.rol === 'Teknik uzman')
+  const [open, setOpen] = useState<string[]>([])
+  const flip = (no: string) => setOpen(o => o.includes(no) ? o.filter(x => x !== no) : [...o, no])
   const list = clausesFor(audit.std).filter(c => !onlyTech || /^[67]\./.test(c.no))
   const count = (no: string) => notes?.filter(n => n.confirmed && n.clause === no).length ?? 0
   const isUd = (no: string) => !!marks?.find(m => m.clause === no && m.ud)
@@ -371,9 +373,19 @@ function ChecklistTab({ audit }: { audit: Audit }) {
               <div className="crow">
                 <span className="no">{c.no}</span>
                 <div><strong>{c.title}</strong>{c.hint && <small>{c.hint}</small>}</div>
-                <span className="cnt">{ud ? 'UD' : n ? `${n} not` : 'Eksik'}</span>
+                {n ? <button className="cnt notesbtn" aria-expanded={open.includes(c.no)} onClick={() => flip(c.no)}>{n} not {open.includes(c.no) ? '▲' : '▼'}</button>
+                  : <span className="cnt">{ud ? 'UD' : 'Eksik'}</span>}
                 <button className="link" onClick={() => toggleUd(c.no)}>{ud ? 'Geri al' : 'UD'}</button>
               </div>
+              {open.includes(c.no) && <ul className="cnotes">
+                {notes?.filter(x => x.confirmed && x.clause === c.no).sort((x, y) => x.createdAt - y.createdAt).map(x => (
+                  <li key={x.id}>
+                    <p>{x.text}</p>
+                    <small>{new Date(x.createdAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {x.source}{x.photoIds?.length ? ` · ${x.photoIds.length} fotoğraf` : ''}</small>
+                  </li>
+                ))}
+                <li className="cnclose"><button className="link" onClick={() => flip(c.no)}>Kapat ▲</button></li>
+              </ul>}
               <ClauseQuestions audit={audit} clause={c.no} />
             </li>
           )
