@@ -184,8 +184,8 @@ h3.sub { font-size: 15px; margin: 16px 0 6px; color: var(--muted) }
   .composer textarea { min-height: 72px }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)) }
   .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start }
-  .form { max-width: 880px }
-  .rows, .report, .clauses, .deadlines { max-width: 1100px }
+  .form { max-width: 880px; margin-inline: auto }
+  .rows, .report, .clauses, .deadlines { max-width: 1100px; margin-inline: auto }
 }
 .md p { margin: 0 0 8px; white-space: pre-wrap }
 .md ul, .md ol { margin: 4px 0 8px; padding-left: 22px }
